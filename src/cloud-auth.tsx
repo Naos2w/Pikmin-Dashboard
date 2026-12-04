@@ -2,6 +2,7 @@ import React,{useEffect,useState} from 'react';
 import {createAuthClient} from '@neon/auth';
 import {BetterAuthVanillaAdapter} from '@neon/auth/vanilla/adapters';
 import './cloud-auth.css';
+import {getApiToken,type AuthResult,type AuthSession} from './auth-token';
 
 declare const __PIKMIN_CLOUD__: boolean | undefined;
 export const cloudBuild=typeof __PIKMIN_CLOUD__!=='undefined'&&__PIKMIN_CLOUD__;
@@ -10,10 +11,9 @@ const authUrl=publicConfig?.VITE_NEON_AUTH_URL;
 // The managed SDK registers JWT and email-OTP plugins at runtime. Its current
 // transitive Better Auth declarations erase those plugin methods, so expose only
 // the documented methods used here, rather than broadening types with `any`.
-type AuthResult<T>={data:T|null;error:unknown};
 type DashboardAuthClient={
-  getSession():Promise<AuthResult<{user:{id:string};session:object}>>;
-  token():Promise<AuthResult<{token:string}>>;
+  getSession():Promise<AuthResult<AuthSession>>;
+  token(options:{fetchOptions:{headers:Record<string,string>}}):Promise<AuthResult<{token?:unknown}>>;
   emailOtp:{sendVerificationOtp(input:{email:string;type:'sign-in'}):Promise<AuthResult<unknown>>};
   signIn:{emailOtp(input:{email:string;otp:string}):Promise<AuthResult<unknown>>};
   signOut():Promise<AuthResult<unknown>>;
@@ -33,12 +33,12 @@ function invalidate(message:string){
 export async function apiFetch(path:string,init:RequestInit={}):Promise<Response>{
   if(!cloudBuild)return fetch(path,init);
   const headers=new Headers(init.headers);
-  const result=await client().token();
-  if(result.error||!result.data?.token){
+  const token=await getApiToken(client());
+  if(!token){
     invalidate('登入狀態已失效，請重新登入。');
     throw new Error('請重新登入。');
   }
-  headers.set('Authorization','Bearer '+result.data.token);
+  headers.set('Authorization','Bearer '+token);
   const res=await fetch(path,{...init,headers,cache:'no-store'});
   if(res.status===401||res.status===403){
     invalidate(res.status===403?'此帳號沒有皮克敏管理權限。':'登入已過期，請重新登入。');
@@ -56,13 +56,13 @@ export function CloudGate({children}:{children:React.ReactNode}){
   async function check(){
     try{
       const s=await client().getSession();
-      if(!s.error&&s.data?.user&&s.data?.session){
+      if(!s.error&&s.data?.user&&s.data?.session&&await getApiToken(client())){
         setPhase('ready');
       }else{setPhase('login')}
     }catch{setPhase('login');setMessage('無法確認登入狀態，請重新登入。')}
   }
   useEffect(()=>{
-    const onInvalid=(event:Event)=>{setMessage(String((event as CustomEvent).detail||'請重新登入。'));setPhase('login');setSent(false);setCode('')};
+    const onInvalid=(event:Event)=>{setMessage(String((event as CustomEvent).detail||'請重新登入。'));setPhase('login');setSent(false);setCode('');setCooldown(0)};
     window.addEventListener(invalidEvent,onInvalid);
     void check();
     return ()=>window.removeEventListener(invalidEvent,onInvalid);
@@ -91,7 +91,7 @@ export function CloudGate({children}:{children:React.ReactNode}){
       const r=await client().signIn.emailOtp({email:email.trim(),otp:code.trim()});
       if(r.error)throw new Error('驗證碼錯誤或已過期。');
       const s=await client().getSession();
-      if(s.error||!s.data?.user||!s.data.session)throw new Error('尚未取得登入狀態，請重新操作。');
+      if(s.error||!s.data?.user||!s.data.session||!await getApiToken(client()))throw new Error('Email 已驗證，但登入憑證尚未取得，請重新整理後再試。');
       setCode('');setPhase('ready');
     }catch(e){setMessage(e instanceof Error?e.message:'登入失敗。')}
     finally{setBusy(false)}
