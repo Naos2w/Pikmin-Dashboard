@@ -9,9 +9,11 @@
     "preview": "vite preview --host 127.0.0.1 --port 8787",
     "test": "node --test tests/*.test.mjs",
     "records": "node server/records.mjs",
-    "build:cloud": "tsc --noEmit && vite build --config vite.cloud.config.ts"
+    "build:cloud": "tsc --noEmit && vite build --config vite.cloud.config.ts",
+    "audit:upload": "node scripts/upload-audit.mjs"
   },
   "dependencies": {
+    "@neon/auth": "0.8.2",
     "jose": "6.2.13",
     "pg": "8.23.1",
     "react": "19.3.1",

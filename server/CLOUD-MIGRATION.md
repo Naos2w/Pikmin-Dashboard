@@ -6,5 +6,9 @@
 - The cloud API is fail-closed until a managed Neon Auth issuer/JWKS/audience and the single authorized user's subject are configured. Never use a public or anonymous data endpoint.
 - The private local Tailscale service is not switched to Neon yet. Do not concurrently write to two independent databases after cutover.
 - Cloud builds must use `npm run build:cloud`, which disables Vite's public directory. Do not deploy the local dist directory; it contains private snapshots.
-- Before activating Vercel: implement and exercise the managed-auth login/token flow, create a restricted database role, configure server-only environment variables, verify authenticated and anonymous endpoints, and reconcile any new local records against Neon. Keep a verified independent backup.
+- Before activating Vercel: exercise the owner's managed-auth login/token flow, configure the restricted database role and server-only environment variables, verify authenticated and anonymous endpoints, and reconcile any new local records against Neon. Keep a verified independent backup.
 - The public repository must not contain personal snapshots, operation logs, private hostnames or real credentials.
+
+## Audit uploader
+
+`PIKMIN_AUDIT_DATABASE_URL` must be supplied privately to the auditing machine (a database role limited to reading state and updating snapshot columns). At the start of an audit, use `npm run audit:upload -- --state` to get the cloud base key and revision. Save the newly verified complete audit in a private JSON file containing `{ baseKey, revision, snapshot }`. Run `npm run audit:upload -- <private-file>` for a dry run; add `--apply` only after verifying the result. The upload appends a new snapshot transactionally and retains the entire operation ledger. Old or concurrent audit revisions are rejected. Do not run two independent writable stores after cutover.

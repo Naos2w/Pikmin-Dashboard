@@ -6,8 +6,7 @@ import {DecorOverview} from './allocation';
 import {classify,ordinaryTargets,projectDecor,type DecorAccount,type DecorCandidate} from './allocation-model';
 import { ManualForm, RecordHistory, recordTime, type RecordAction, type SyncState } from './manual';
 
-declare const __PIKMIN_CLOUD__: boolean | undefined;
-const cloudBuild = typeof __PIKMIN_CLOUD__ !== 'undefined' && __PIKMIN_CLOUD__;
+import {CloudGate,apiFetch,cloudBuild} from './cloud-auth';
 
 const COLORS = [
   { label: '紅色', color: '#d74e49', text: '紅' },
@@ -42,20 +41,20 @@ function App(){
  async function submit(action:RecordAction){
   if(busyRef.current||!online||!syncRef.current||date!=='latest')return;
   busyRef.current=true;setBusy(true);setFeedback('');++seq.current;
-  try{const state=syncRef.current;const res=await fetch('./api/action',{method:'POST',headers:{'Content-Type':'application/json','X-Pikmin-Action':'1'},body:JSON.stringify({requestId:crypto.randomUUID(),baseKey:state.baseKey,revision:state.revision,action})});const payload=await res.json();if(!res.ok)throw new Error(payload.error||'HTTP '+res.status);accept(payload);setFeedback('已儲存並同步至所有裝置。');}
+  try{const state=syncRef.current;const res=await apiFetch('./api/action',{method:'POST',headers:{'Content-Type':'application/json','X-Pikmin-Action':'1'},body:JSON.stringify({requestId:crypto.randomUUID(),baseKey:state.baseKey,revision:state.revision,action})});const payload=await res.json();if(!res.ok)throw new Error(payload.error||'HTTP '+res.status);accept(payload);setFeedback('已儲存並同步至所有裝置。');}
   catch(e){setFeedback('未能確認操作：'+String(e)+'。請核對最新紀錄，不要重複登記。');setOnline(false);}
   finally{busyRef.current=false;setBusy(false);void load();}
  }
  async function load(resetDate=false){
   if(busyRef.current)return;const ticket=++seq.current;
-  try{const r=await fetch('./api/state',{cache:'no-store',signal:AbortSignal.timeout(5000)});if(!r.ok)throw new Error('HTTP '+r.status);const s=await r.json();if(ticket!==seq.current||busyRef.current)return;accept(s);if(resetDate)setDate('latest');return;}
+  try{const r=await apiFetch('./api/state',{cache:'no-store',signal:AbortSignal.timeout(cloudBuild?20000:5000)});if(!r.ok)throw new Error('HTTP '+r.status);const s=await r.json();if(ticket!==seq.current||busyRef.current)return;accept(s);if(resetDate)setDate('latest');return;}
   catch{if(ticket!==seq.current||busyRef.current)return;setOnline(false);setSyncError('紀錄服務暫時離線；目前只能查看上次資料，不能儲存標記。');}
   if(cloudBuild){if(!syncRef.current)setError('雲端登入尚未完成，或資料服務暫時離線。');return;}
   if(syncRef.current)return;
   try{const r=await fetch('./data/snapshots.json',{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const d:Data=await r.json();if(d.schemaVersion!==1||!Array.isArray(d.snapshots)||!d.snapshots.length||d.targets.length!==8)throw new Error('資料格式不符');if(ticket===seq.current){setData(d);setError('');if(resetDate)setDate('latest');}}
   catch(e){if(ticket===seq.current)setError(String(e));}
  }
- useEffect(()=>{void load();const timer=setInterval(()=>{if(document.visibilityState==='visible')void load();},5000);const visible=()=>{if(document.visibilityState==='visible')void load()};document.addEventListener('visibilitychange',visible);return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',visible)}},[]);
+ useEffect(()=>{void load();const timer=setInterval(()=>{if(document.visibilityState==='visible')void load();},cloudBuild?30000:5000);const visible=()=>{if(document.visibilityState==='visible')void load()};document.addEventListener('visibilitychange',visible);return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',visible)}},[]);
  if(!data)return <main className="shell"><header><div className="brand"><span className="sprout">✳</span><div><h1>Pikmin Dashboard</h1><p>私人皮克敏管理</p></div></div></header><div className="panel">{error?'無法載入紀錄：'+error:'正在讀取紀錄…'} {error&&<button onClick={()=>void load(true)}>重新整理</button>}</div></main>;
  const latest=data.snapshots.at(-1)!;const base=date==='latest'?latest:(data.snapshots.find(s=>(s.at||s.date)===date)||latest);const old=date!=='latest';
  const live=!old&&sync?sync.current:base;const snap=!old&&sync?{...live,accounts:Object.fromEntries(ACCOUNTS.map(x=>[x.id,projectDecor(live.accounts[x.id],sync.marks[x.id])])) as Record<ID,Account>}:live;const a=snap.accounts[account];const decor=classify(a);const prev=data.snapshots[data.snapshots.indexOf(base)-1];
@@ -70,7 +69,7 @@ function App(){
  <header><div className="brand"><span className="sprout" aria-hidden="true">✳</span><div><h1>Pikmin Dashboard</h1><p>三個帳號 · 庫存、花苗與培養</p></div></div><button className="refresh" onClick={()=>void load(true)}>↻ 更新資料</button></header>
  <div className="status"><span className="status-dot"/><div><strong>最近一次完整盤點 {formatTime(latest.at||latest.date)}</strong><p>{formatTime(data.lastAttempt.at)} · {data.lastAttempt.detail}</p></div></div>
  {error&&<div className="notice">更新失敗：{error}。目前保留上次讀取的資料。</div>}
- <div className={'record-sync '+(online?'is-online':'is-offline')} role="status"><span>{online?'● 手動紀錄已連線，跨裝置每 5 秒同步':'● '+(syncError||'正在連線…')}</span>{!old&&sync&&<span>盤點後有效操作 {sync.activeIds.length} 筆</span>}</div>
+ <div className={'record-sync '+(online?'is-online':'is-offline')} role="status"><span>{online?'● 手動紀錄已連線，跨裝置同步':'● '+(syncError||'正在連線…')}</span>{!old&&sync&&<span>盤點後有效操作 {sync.activeIds.length} 筆</span>}</div>
  {feedback&&<p className="notice" role="status">{feedback}</p>}
  <nav aria-label="管理頁面" className="tabs">{([['overview','庫存總覽'],['plan','培養管理'],['release','放生管理'],['history','歷史紀錄']] as const).map(([id,label])=><button key={id} className={tab===id?'active':''} aria-pressed={tab===id} onClick={()=>{setTab(id);setFeedback('')}}>{label}{id==='release'&&<span className="tab-count">{ACCOUNTS.reduce((n,x)=>n+(snap.accounts[x.id].releaseCandidates?.length??0)-(!old?(sync?.marks[x.id].length??0):0),0)}</span>}</button>)}</nav>
  <div className="toolbar"><div><h2>{tab==='overview'?'三帳號總覽':tab==='plan'?'培養計畫':tab==='release'?'放生候選與紀錄':'歷史盤點紀錄'}</h2><p>以滿金心常駐戰力與當期活動為目標</p></div><label className="select-label">盤點日期 <select value={date} onChange={e=>{setDate(e.target.value);setFeedback('')}}><option value="latest">{formatTime(latest.at||latest.date)}（目前狀態）</option>{[...data.snapshots].reverse().map(s=><option key={s.at||s.date} value={s.at||s.date}>{formatTime(s.at||s.date)}（原始快照）</option>)}</select></label></div>
@@ -106,7 +105,7 @@ function App(){
   <Section title="庫存趨勢" desc="每次盤點保留獨立快照；未完成的盤點不覆蓋前次紀錄。"><div className="table-wrap"><table><thead><tr><th>日期</th>{ACCOUNTS.map(x=><th key={x.id}>{x.name}</th>)}<th>總計</th></tr></thead><tbody>{[...data.snapshots].reverse().map(s=><tr key={s.at||s.date}><td><button className="date-link" onClick={()=>{setDate(s.at||s.date);setTab('overview')}}>{formatTime(s.at||s.date)}</button></td>{ACCOUNTS.map(x=><td key={x.id}>{s.accounts[x.id].total}</td>)}<td>{sum(ACCOUNTS.map(x=>s.accounts[x.id].total))}</td></tr>)}</tbody></table></div></Section>
   <Section title="快照詳細資料" desc={formatTime(snap.at||snap.date)}><p>{snap.note}</p><div className="history-accounts">{ACCOUNTS.map(x=><div key={x.id}><strong>{x.name}</strong><span>{snap.accounts[x.id].counts?(validCounts(snap.accounts[x.id])?'八色合計一致':'八色數量不一致'):'僅總數'}</span></div>)}</div></Section>
  </>}
- <footer>私人 Tailscale 網站 · JSON 歷史快照與手動紀錄 · 不控制遊戲。</footer>
+ <footer>{cloudBuild?'私人雲端網站 · Neon 歷史快照與手動紀錄':'私人 Tailscale 網站 · JSON 歷史快照與手動紀錄'} · 不控制遊戲。</footer>
  </main>
 }
-createRoot(document.getElementById('root')!).render(<App/>);
+createRoot(document.getElementById('root')!).render(cloudBuild?<CloudGate><App/></CloudGate>:<App/>);
