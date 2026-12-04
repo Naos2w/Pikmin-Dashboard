@@ -1,0 +1,45 @@
+/* Manual inventory records */
+.record-sync{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 14px;border-radius:9px;padding:10px 13px;margin-bottom:14px;font-size:12px;line-height:1.5}
+.record-sync.is-online{background:#e8f2e8;color:#336348;border:1px solid #d6e8d5}
+.record-sync.is-offline{background:#faf5e8;color:#80652d;border:1px solid #e7dbc0}
+.view-note{margin:0 0 13px}
+.tab-count{display:inline-block;margin-left:6px;padding:1px 6px;background:#e5ede2;color:#376c4b;border-radius:8px;font-size:10px;line-height:1.6;vertical-align:middle}
+.account-links{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;align-items:center;margin-top:12px}
+.account-links .detail-link{margin:0}
+.release-link{color:#416a42}
+.record-form{display:flex;flex-direction:column;gap:12px}
+.record-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}
+.record-fields label{font-size:12px;color:#65746a;font-weight:600;display:flex;flex-direction:column;gap:5px}
+.record-fields select{border:1px solid #d8e2d6;background:white;padding:9px;border-radius:8px;color:#334d3e;min-width:0;max-width:100%}
+.record-toggle{display:flex;align-items:center;gap:8px;font-size:13px;color:#4a6552}
+.record-toggle input,.record-candidate input{accent-color:#4d885e;width:18px;height:18px;flex:none;margin:0}
+.record-actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.record-actions .footnote{margin:0;flex:1;min-width:130px}
+.primary-action{border:0;border-radius:9px;background:#427d55;color:white;padding:10px 17px;font-weight:650;font-size:13px}
+.primary-action:hover:not(:disabled){background:#356847}
+button:disabled{cursor:not-allowed;opacity:.48}
+.undo-row{display:flex;justify-content:flex-end;margin-top:14px}
+.record-candidate{cursor:pointer;display:grid;grid-template-columns:22px 66px minmax(0,1fr) auto;gap:10px;padding:12px 4px}
+.record-candidate:has(input:disabled){cursor:default}
+.record-candidate:focus-within{outline:2px solid #648e75;outline-offset:-2px;border-radius:6px}
+.record-candidate.is-done{background:#f1f6ef}
+.record-candidate.is-done strong{text-decoration:line-through;color:#748277}
+.record-candidate .color-name{min-width:0}
+.record-candidate strong,.record-candidate p{overflow-wrap:anywhere}
+.record-label{font-size:11px;color:#79867d}
+.is-done .record-label{color:#34724b;font-weight:650}
+.record-row{padding:11px 0;border-bottom:1px solid #edf0eb}
+.record-row strong{font-size:13px;font-weight:600}
+.record-row p{font-size:12px;color:#6b796e;margin-top:3px}
+.record-history{border-top:1px solid #edf0eb;max-height:480px;overflow:auto}
+@media(max-width:640px){.tabs button{font-size:12px;padding:10px 3px}
+.tab-count{margin-left:3px;padding:1px 4px}
+.record-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+.record-candidate{grid-template-columns:20px 46px minmax(0,1fr);gap:7px}
+.record-candidate .color-name{font-size:12px;gap:4px}
+.record-candidate .dot{width:10px;height:10px}
+.record-label{grid-column:3;justify-self:start}
+.account-links{flex-direction:column;align-items:flex-start;gap:5px}
+.record-actions .primary-action{flex:none}
+.record-sync{padding:8px 10px}
+}

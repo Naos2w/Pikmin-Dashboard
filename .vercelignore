@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dist-cloud/
+records/
+backups/
+public/data/snapshots.json
+.env
+.env.*
+!.env.example
+.playwright-mcp/
+*.log

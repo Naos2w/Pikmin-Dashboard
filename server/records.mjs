@@ -1,0 +1,150 @@
+import { createServer } from 'node:http';
+import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, unlinkSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const accountIds = ['main','c1','c2'];
+const colors = ['紅色','黃色','藍色','紫色','白色','羽翅','岩石','冰凍'];
+const sum = a => a.reduce((x,y)=>x+y,0);
+const fail = (message,status=400) => { throw Object.assign(new Error(message),{status}); };
+const assert = (ok,message,status) => {if(!ok) fail(message,status)};
+const integer = n => Number.isInteger(n)&&n>=0;
+const eight = a => Array.isArray(a)&&a.length===8&&a.every(integer);
+const readJson = p => JSON.parse(readFileSync(p,'utf8').replace(/^\uFEFF/,''));
+const baseKey = s => (s.at||s.date)+':'+createHash('sha256').update(JSON.stringify(s)).digest('hex').slice(0,16);
+const seedTypes = ['normal','gold','large'];
+const seedName = (type,color) => type==='normal'?colors[color]:type==='gold'?'金色':'大花苗';
+const unknownField = (type,planted) => type==='gold'?(planted?'plantedGold':'gold'):(planted?'plantedLarge':'large');
+function validateAccount(a,d){
+  assert(eight(a.counts)&&integer(a.total)&&a.total===sum(a.counts)&&a.total<=d.capacity,'庫存資料不一致，請先重新盤點。',409);
+  if(a.currentEventMinimum) assert(eight(a.currentEventMinimum)&&a.currentEventMinimum.every((v,i)=>v<=a.counts[i]),'活動數量與庫存不一致。',409);
+  if(a.seedling){const f=a.seedling; assert(eight(f.stored)&&eight(f.planted)&&[f.gold,f.large,f.plantedGold??0,f.plantedLarge??0].every(integer)&&sum(f.stored)+f.gold+f.large<=d.seedCapacity,'花苗資料不一致或超過容量。',409);}
+}
+function seedChange(a,type,color,planted,delta){
+  const f=a.seedling; assert(f,'沒有完整的花苗盤點，請先重新盤點。',409);
+  if(type==='normal'){
+    const arr=planted?f.planted:f.stored;
+    assert(integer(arr[color]+delta),'該種類沒有足夠花苗。',409);
+    arr[color]+=delta;
+  }else{
+    const field=unknownField(type,planted);
+    assert(integer((f[field]??0)+delta),'沒有足夠的'+seedName(type,color)+'花苗。',409);
+    f[field]=(f[field]??0)+delta;
+  }
+}
+function normalizeAction(x,a,marks){
+  assert(x&&typeof x==='object'&&accountIds.includes(x.account),'帳號無效。');
+  const out={account:x.account,kind:x.kind};
+  const colorValid=c=>Number.isInteger(c)&&c>=0&&c<8;
+  if(x.kind==='release'){
+    assert(Number.isInteger(x.candidate)&&x.candidate>=0&&x.candidate<(a.releaseCandidates?.length??0)&&typeof x.marked==='boolean','放生候選無效。');
+    return {...out,candidate:x.candidate,marked:x.marked,summary:(x.marked?'放生':'取消放生標記')+' · '+colors[a.releaseCandidates[x.candidate].color]+' · '+a.releaseCandidates[x.candidate].name};
+  }
+  if(x.kind==='undo'){
+    assert(typeof x.targetId==='string','復原對象無效。');return {...out,targetId:x.targetId,summary:'復原最近一筆操作'};
+  }
+  assert(['collect','plant','hatch'].includes(x.kind),'不支援的操作。');
+  assert(seedTypes.includes(x.seedType),'花苗種類無效。');
+  if(x.seedType==='normal'||x.kind==='hatch') assert(colorValid(x.color),'請選擇皮克敏種類。');
+  if(x.kind==='hatch') assert(['stored','planted'].includes(x.source)&&typeof x.currentEvent==='boolean','孵化來源無效。');
+  const name=seedName(x.seedType,x.color);
+  return {...out,seedType:x.seedType,color:x.seedType==='normal'||x.kind==='hatch'?x.color:undefined,
+    ...(x.kind==='hatch'?{source:x.source,currentEvent:x.currentEvent}:{}),
+    summary:x.kind==='collect'?'取得 · '+name+'花苗':x.kind==='plant'?'種植 · '+name+'花苗':'孵化 · '+colors[x.color]+(x.currentEvent?'（當期活動）':'')+' · '+name+'花苗'};
+}
+function apply(a,marks,op,d){
+  validateAccount(a,d);
+  switch(op.kind){
+    case 'release': {
+      const c=a.releaseCandidates?.[op.candidate];
+      assert(c,'候選個體不存在，請重新整理。',409);
+      if(marks.includes(op.candidate)===op.marked)return false;
+      const diff=op.marked?-1:1;
+      a.counts[c.color]+=diff;a.total+=diff;
+      if(op.marked)marks.push(op.candidate);else marks.splice(marks.indexOf(op.candidate),1);
+      delete a.eventEstimate;break;
+    }
+    case 'collect': seedChange(a,op.seedType,op.color,false,1);break;
+    case 'plant': seedChange(a,op.seedType,op.color,false,-1);seedChange(a,op.seedType,op.color,true,1);break;
+    case 'hatch':
+      assert(a.total<d.capacity,'皮克敏庫存已滿，請先記錄放生。',409);
+      seedChange(a,op.seedType,op.color,op.source==='planted',-1);
+      a.counts[op.color]++;a.total++;
+      if(op.currentEvent){a.currentEventMinimum??=Array(8).fill(0);a.currentEventMinimum[op.color]++;}
+      delete a.eventEstimate;break;
+    default:fail('紀錄格式錯誤。',500);
+  }
+  validateAccount(a,d);
+  return true;
+}
+export function project(d,events){
+  assert(d.schemaVersion===1&&Array.isArray(d.snapshots)&&d.snapshots.length,'盤點資料格式不符。',500);
+  const base=d.snapshots.at(-1), key=baseKey(base), current=structuredClone(base);
+  const marks={main:[],c1:[],c2:[]};
+  const relevant=events.filter(e=>e.baseKey===key);
+  const undone=new Set(relevant.filter(e=>e.kind==='undo').map(e=>e.targetId));
+  const active=relevant.filter(e=>e.kind!=='undo'&&!undone.has(e.id));
+  for(const e of active){assert(accountIds.includes(e.account),'操作紀錄帳號不符。',500);apply(current.accounts[e.account],marks[e.account],e,d);}
+  return {baseKey:key,revision:events.length,data:d,current,marks,activeIds:active.map(e=>e.id),
+    latestUndo:Object.fromEntries(accountIds.map(id=>[id,active.findLast(e=>e.account===id)?.id??null])),
+    history:events.slice(-300).reverse().map(e=>({...e,archived:e.baseKey!==key,undone:undone.has(e.id)}))};
+}
+export function transact(d,events,body,now=new Date().toISOString()){
+  const state=project(d,events);
+  assert(body&&typeof body==='object'&&typeof body.requestId==='string'&&/^[a-zA-Z0-9-]{12,100}$/.test(body.requestId),'請求識別碼無效。');
+  const existing=events.find(e=>e.id===body.requestId);
+  if(existing)return {events,state};
+  assert(body.baseKey===state.baseKey&&body.revision===state.revision,'資料已被其他裝置或新盤點更新，請確認最新數量再操作。',409);
+  const x=body.action;assert(x&&accountIds.includes(x.account),'帳號無效。');
+  const a=state.current.accounts[x.account];validateAccount(a,d);
+  const op=normalizeAction(x,a,state.marks[x.account]);
+  if(op.kind==='undo'){
+    assert(state.latestUndo[op.account]===op.targetId,'只能復原該帳號最近一筆未復原操作。',409);
+  }else if(op.kind==='release'&&state.marks[op.account].includes(op.candidate)===op.marked){
+    return {events,state};
+  }
+  const next=[...events,{...op,id:body.requestId,baseKey:state.baseKey,at:now}];
+  const projected=project(d,next); // Validate replay and all capacity/underflow constraints before committing.
+  return {events:next,state:projected};
+}
+function defaultOrigins(){
+  const path=resolve(root,'records/local-origins.json');
+  if(existsSync(path)){
+    const list=readJson(path);
+    if(!Array.isArray(list)||!list.every(v=>typeof v==='string'&&new URL(v).origin===v))throw new Error('Invalid local origins configuration');
+    return list;
+  }
+  return ['http://127.0.0.1:8788','http://127.0.0.1:8789'];
+}
+export function createRecordServer({snapshotPath=resolve(root,'public/data/snapshots.json'),ledgerPath=resolve(root,'records/operations.json'),origins=defaultOrigins()}={}){
+  const read=()=>{const d=readJson(snapshotPath);const l=existsSync(ledgerPath)?readJson(ledgerPath):{version:1,events:[]};assert(l.version===1&&Array.isArray(l.events),'手動紀錄格式錯誤。',500);return {d,events:l.events}};
+  function save(events){
+    mkdirSync(dirname(ledgerPath),{recursive:true});
+    const temp=ledgerPath+'.'+randomUUID()+'.tmp';
+    try{writeFileSync(temp,JSON.stringify({version:1,events},null,2)+'\n',{encoding:'utf8',flag:'wx'});renameSync(temp,ledgerPath);}finally{if(existsSync(temp))unlinkSync(temp);}
+  }
+  const send=(res,status,value)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(value));};
+  return createServer(async(req,res)=>{
+    try{
+      const path=new URL(req.url,'http://localhost').pathname.replace(/^\/api(?=\/|$)/,'');
+      if(req.method==='GET'&&path==='/state'){const {d,events}=read();return send(res,200,project(d,events));}
+      if(req.method==='POST'&&path==='/action'){
+        assert(origins.includes(req.headers.origin)&&req.headers['x-pikmin-action']==='1','不允許跨網站操作。',403);
+        assert((req.headers['content-type']??'').startsWith('application/json'),'請求格式錯誤。',415);
+        let size=0;const chunks=[];for await(const chunk of req){size+=chunk.length;assert(size<=16384,'請求過大。',413);chunks.push(chunk);}
+        let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{fail('JSON 格式錯誤。');}
+        // Synchronous read, projection and atomic replacement serialize commits in this single process.
+        const {d,events}=read(), next=transact(d,events,body);
+        if(next.events!==events)save(next.events);
+        return send(res,200,next.state);
+      }
+      send(res,404,{error:'找不到 API。'});
+    }catch(e){if(!e.status)console.error(e);if(!res.headersSent)send(res,e.status||500,{error:e.status?e.message:'紀錄服務發生錯誤，未確認儲存結果。請重新整理。'});}
+  });
+}
+if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+  const port=Number(process.env.PIKMIN_RECORD_PORT??8788);
+  createRecordServer().listen(port,'127.0.0.1',()=>console.log('Pikmin record service listening on 127.0.0.1:'+port));
+}
