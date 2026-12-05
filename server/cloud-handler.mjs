@@ -27,7 +27,7 @@ export function handler(kind,{authorize=verify,store=getStore,origin=()=>[proces
    return send(200,await store().action(body));
   }catch(e){
    const status=Number.isInteger(e.status)&&e.status>=400&&e.status<=599?e.status:500;
-   return send(status,{error:status===500?'雲端服務發生錯誤，請重新整理。':e.message});
+   return send(status,{error:status===500?'雲端服務發生錯誤，請重新整理。':e.message,...(typeof e.authCode==='string'&&/^AUTH_[A-Z_]+$/.test(e.authCode)?{code:e.authCode}:{})});
   }
  };
 }

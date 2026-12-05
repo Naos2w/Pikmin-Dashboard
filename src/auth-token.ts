@@ -8,10 +8,10 @@ type TokenClient={
   token(options:{fetchOptions:{headers:Record<string,string>}}):Promise<AuthResult<{token?:unknown}>>;
 };
 const isJwt=(value:unknown):value is string=>typeof value==='string'&&value.length<=8192&&/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(value);
-export async function getApiToken(client:TokenClient):Promise<string|null>{
+export async function getApiToken(client:TokenClient,forceFresh=false):Promise<string|null>{
   const session=await client.getSession();
   if(session.error||!session.data?.user||!session.data.session)return null;
-  if(isJwt(session.data.session.token))return session.data.session.token;
+  if(!forceFresh&&isJwt(session.data.session.token))return session.data.session.token;
   // The installed Neon SDK recognizes X-Force-Fetch and bypasses its internal
   // session response cache for this request. It strips the header before fetch.
   const result=await client.token({fetchOptions:{headers:{'X-Force-Fetch':'1'}}});

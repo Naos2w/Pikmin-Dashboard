@@ -50,3 +50,10 @@ test('installed Neon SDK: cached token response regression with synthetic signed
     assert.deepEqual(calls,['/auth/get-session']);
   }finally{globalThis.fetch=original}
 });
+
+test('refresh bypasses cached JWT only when specifically requested',async()=>{
+ let called=0;
+ const client={getSession:async()=>good,token:async(opts)=>{called++;assert.equal(opts.fetchOptions.headers['X-Force-Fetch'],'1');return {data:{token:'x.y.z'},error:null}}};
+ assert.equal(await getApiToken(client),'a.b.c');assert.equal(called,0);
+ assert.equal(await getApiToken(client,true),'x.y.z');assert.equal(called,1);
+});
