@@ -3,6 +3,7 @@ import {createAuthClient} from '@neon/auth';
 import {BetterAuthVanillaAdapter} from '@neon/auth/vanilla/adapters';
 import './cloud-auth.css';
 import {getApiToken,type AuthResult,type AuthSession} from './auth-token';
+import {loginFailureMessage} from './auth-response';
 
 declare const __PIKMIN_CLOUD__: boolean | undefined;
 export const cloudBuild=typeof __PIKMIN_CLOUD__!=='undefined'&&__PIKMIN_CLOUD__;
@@ -50,17 +51,8 @@ export async function apiFetch(path:string,init:RequestInit={}):Promise<Response
   }
   if(res.status===401||res.status===403){
     const result=await res.clone().json().catch(()=>null);
-    const messages:Record<string,string>={
-      AUTH_REQUIRED:'未收到登入憑證。',
-      AUTH_EXPIRED:'登入憑證確實已過期。',
-      AUTH_ISSUER:'登入服務簽發者不符。',
-      AUTH_AUDIENCE:'登入憑證 Audience 不符。',
-      AUTH_CLAIM:'登入憑證的必要欄位或時間不符。',
-      AUTH_SIGNATURE:'登入憑證簽章或格式不符。',
-      AUTH_OWNER:'此帳號沒有皮克敏管理權限。'
-    };
-    const code=typeof result?.code==='string'&&Object.hasOwn(messages,result.code)?result.code:'AUTH_REJECTED';
-    invalidate((messages[code]??'伺服器拒絕登入驗證。')+'（'+code+'）可先重新檢查現有登入。');
+    const message=loginFailureMessage(res.status,result?.code,init.method??'GET');
+    if(message)invalidate(message);
   }
   return res;
 }
