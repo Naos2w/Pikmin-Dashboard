@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {generateKeyPair,SignJWT} from 'jose';
-import {createOwnerVerifier,verifierFromEnv} from '../server/cloud-auth.mjs';
+import {createOwnerVerifier,verifierFromEnv,managedIssuerOptions} from '../server/cloud-auth.mjs';
 import {createNeonStore} from '../server/neon-store.mjs';
 import {handler} from '../server/cloud-handler.mjs';
 import {project} from '../server/records.mjs';
@@ -40,4 +40,27 @@ test('cloud store locks the row, preserves baseKey and idempotency and rolls bac
  assert.equal((await store.action(request)).revision,1);
  await assert.rejects(store.action({...request,requestId:randomUUID()}),e=>e.status===409);
  assert.equal(row.revision,1);assert.equal(log.at(-1),'ROLLBACK');
+});
+
+test('managed Auth verifies only the exact issuer and origin tied to its JWKS',async()=>{
+ const host='https://auth.example.test',base=host+'/dashboard/auth',keys=base+'/.well-known/jwks.json';
+ const issuers=managedIssuerOptions(base,keys);
+ assert.deepEqual(issuers,[base,host]);
+ assert.deepEqual(managedIssuerOptions(host,keys),issuers);
+ for(const bad of [host+'/another/auth','https://different.example.test',base+'/'])assert.throws(()=>managedIssuerOptions(bad,keys));
+ const {privateKey,publicKey}=await generateKeyPair('EdDSA');
+ const {privateKey:foreignKey}=await generateKeyPair('EdDSA');
+ const verify=createOwnerVerifier({jwks:publicKey,issuer:issuers,audience:host,ownerId:'owner'});
+ const token=(iss,aud=host,sub='owner',key=privateKey,extra={})=>new SignJWT(extra).setProtectedHeader({alg:'EdDSA'}).setIssuer(iss).setAudience(aud).setSubject(sub).setIssuedAt().setExpirationTime('5m').sign(key);
+ for(const iss of issuers)assert.equal(await verify('Bearer '+await token(iss)),'owner');
+ await assert.rejects(verify('Bearer '+await token(host+'/another/auth')),e=>e.status===401&&e.authCode==='AUTH_ISSUER');
+ await assert.rejects(verify('Bearer '+await token(base,'wrong-audience')),e=>e.status===401&&e.authCode==='AUTH_AUDIENCE');
+ await assert.rejects(verify('Bearer '+await token(base,host,'different')),e=>e.status===403&&e.authCode==='AUTH_OWNER');
+ await assert.rejects(verify('Bearer '+await token(base,host,'owner',privateKey,{role:'anonymous'})),e=>e.status===403&&e.authCode==='AUTH_OWNER');
+ await assert.rejects(verify('Bearer '+await token(base,host,'owner',foreignKey)),e=>e.status===401&&e.authCode==='AUTH_SIGNATURE');
+});
+test('API returns safe verification codes, never token or claim content',async()=>{
+ let output,read=0;const res={setHeader(){},end(v){output=JSON.parse(v)}};
+ await handler('state',{authorize:async()=>{throw Object.assign(new Error('Issuer mismatch'),{status:401,authCode:'AUTH_ISSUER',payload:{secret:'never-return'}})},store:()=>{read++;throw Error('unexpected')}})({method:'GET',headers:{}},res);
+ assert.deepEqual(output,{error:'Issuer mismatch',code:'AUTH_ISSUER'});assert.equal(read,0);
 });

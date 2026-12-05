@@ -39,9 +39,28 @@ export async function apiFetch(path:string,init:RequestInit={}):Promise<Response
     throw new Error('請重新登入。');
   }
   headers.set('Authorization','Bearer '+token);
-  const res=await fetch(path,{...init,headers,cache:'no-store'});
+  let res=await fetch(path,{...init,headers,cache:'no-store'});
+  // Retry only safe reads, once, with a fresh JWT. Never replay writes.
+  if(res.status===401&&(!init.method||init.method.toUpperCase()==='GET')){
+    const fresh=await getApiToken(client(),true).catch(()=>null);
+    if(fresh&&fresh!==token){
+      headers.set('Authorization','Bearer '+fresh);
+      res=await fetch(path,{...init,headers,cache:'no-store'});
+    }
+  }
   if(res.status===401||res.status===403){
-    invalidate(res.status===403?'此帳號沒有皮克敏管理權限。':'登入已過期，請重新登入。');
+    const result=await res.clone().json().catch(()=>null);
+    const messages:Record<string,string>={
+      AUTH_REQUIRED:'未收到登入憑證。',
+      AUTH_EXPIRED:'登入憑證確實已過期。',
+      AUTH_ISSUER:'登入服務簽發者不符。',
+      AUTH_AUDIENCE:'登入憑證 Audience 不符。',
+      AUTH_CLAIM:'登入憑證的必要欄位或時間不符。',
+      AUTH_SIGNATURE:'登入憑證簽章或格式不符。',
+      AUTH_OWNER:'此帳號沒有皮克敏管理權限。'
+    };
+    const code=typeof result?.code==='string'&&Object.hasOwn(messages,result.code)?result.code:'AUTH_REJECTED';
+    invalidate((messages[code]??'伺服器拒絕登入驗證。')+'（'+code+'）可先重新檢查現有登入。');
   }
   return res;
 }
@@ -113,6 +132,7 @@ export function CloudGate({children}:{children:React.ReactNode}){
       {sent&&<div className="auth-actions"><button type="button" className="refresh" disabled={busy||cooldown>0} onClick={()=>void sendCode()}>{cooldown>0?'重新寄送（'+cooldown+'秒）':'重新寄送'}</button><button type="button" className="detail-link" disabled={busy} onClick={()=>{setSent(false);setCode('');setCooldown(0);setMessage('')}}>更換信箱</button></div>}
     </form>}
     {message&&<p className="auth-message" role="status">{message}</p>}
+    {phase==='login'&&authUrl&&message&&<button type="button" className="refresh" disabled={busy} onClick={()=>{setPhase('checking');setMessage('');void check()}}>重新檢查現有登入</button>}
     <p className="footnote">僅限已授權的擁有者登入。網站不會要求遊戲密碼，也不會自動操作遊戲。</p>
   </section></main>
 }
