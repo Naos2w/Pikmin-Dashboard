@@ -99,7 +99,8 @@ export function project(d,events){
   const undone=new Set(relevant.filter(e=>e.kind==='undo').map(e=>e.targetId));
   const active=relevant.filter(e=>e.kind!=='undo'&&!undone.has(e.id));
   for(const e of active){assert(accountIds.includes(e.account),'操作紀錄帳號不符。',500);const a=current.accounts[e.account];applySeedDetails(a,seedDetails[e.account],e);apply(a,marks[e.account],e,d);validateSeedDetails(a,seedDetails[e.account]);}
-  return {baseKey:key,revision:events.length,data:d,current,marks,seedDetails,activeIds:active.map(e=>e.id),ordinaryRelease:ordinaryReleaseState(d,events,current,key),
+  const publicData=d.scanManager?.lease?{...d,scanManager:{...d.scanManager,lease:Object.fromEntries(Object.entries(d.scanManager.lease).filter(([k])=>k!=='tokenHash'))}}:d;
+  return {baseKey:key,revision:events.length,data:publicData,current,marks,seedDetails,activeIds:active.map(e=>e.id),ordinaryRelease:ordinaryReleaseState(d,events,current,key),
     latestUndo:Object.fromEntries(accountIds.map(id=>[id,active.findLast(e=>e.account===id)?.id??null])),
     history:events.slice(-300).reverse().map(e=>({...e,archived:e.baseKey!==key,undone:undone.has(e.id)}))};
 }

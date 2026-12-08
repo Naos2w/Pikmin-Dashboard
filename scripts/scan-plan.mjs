@@ -1,0 +1,20 @@
+import {readFileSync,writeFileSync,existsSync,mkdirSync} from 'node:fs';
+import {resolve,join} from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {project} from '../server/records.mjs';
+import {scanBaseline,planScan,createScan,MODES,ACCOUNT_IDS} from '../server/scan-core.mjs';
+const [file,mode,fromRevision,jobPath,pagesJson]=process.argv.slice(2);
+if(!file||!MODES.includes(mode)||!/^\d+$/.test(fromRevision??''))throw Error('Usage: node scripts/scan-plan.mjs STATE.json quick|incremental|full BASE_REV [PRIVATE_JOB_DIR] [PAGE_COUNTS_JSON]');
+const d=JSON.parse(readFileSync(file,'utf8').replace(/^\uFEFF/,''));
+const rev=Number(fromRevision);if(!Array.isArray(d.events)||rev>d.events.length)throw Error('Invalid baseline revision');
+const baseline=scanBaseline(project(d.data,d.events.slice(0,rev))),current=scanBaseline(project(d.data,d.events));
+const plan=planScan(mode,baseline,current,d.events.slice(rev));
+if(jobPath){
+ if(!pagesJson)throw Error('Explicit page counts required for a live job manifest; no device action is performed.');
+ const pages=JSON.parse(pagesJson);if(ACCOUNT_IDS.some(id=>!Number.isSafeInteger(pages[id])||pages[id]<1))throw Error('Each account must have an explicit positive page count.');
+ const folder=resolve(jobPath);mkdirSync(folder,{recursive:true});const manifest=join(folder,'manifest.json');
+ if(existsSync(manifest))throw Error('Existing job manifest: resume rather than replace');
+ const job=createScan({id:randomUUID(),mode,source:'live',baseline:current,createdAt:new Date().toISOString(),expectedPages:pages});
+ writeFileSync(manifest,JSON.stringify(job,null,2)+'\n',{flag:'wx'});
+ console.log(JSON.stringify({jobId:job.id,baselineRevision:current.revision,plan,phoneAccess:false}));
+}else console.log(JSON.stringify(plan,null,2));

@@ -1,0 +1,32 @@
+# Phase 04 — inventory scan foundation
+
+## Safety boundary
+- No phone access during archive replay, planning, diagnostics, or cloud report publication.
+- Explicit user approval is required for each live session. Never infer approval from an old endpoint or an existing job.
+- The live adapter reads only the current foreground package and screenshots. It does not connect/reconnect, navigate, tap, swipe, release, feed, plant, or fight.
+- A central database lease is required for live capture. The lease expires after five minutes and each capture checks it before and after the read. A lease is a coordination signal, not proof of a connected phone.
+- Private manifests, captures, connection requests, and tokens belong outside the repository. Use the existing private PIKMIN_AUDIT_DATABASE_URL configuration; never print or commit it. Both PC1 and PC2 can use the same scripts, but actual dual-PC operation still needs validation.
+- Archive replay never modifies inventory. Full inventory promotion is a separate reviewed operation using the existing audit upload dry-run workflow; do not promote based on this prototype.
+
+## Offline workflow (PC1 / PC2)
+Requires Node.js with project dependencies and Python with Pillow. Use the same archived source directory and its existing main-decor-roster, c1-decor-roster, c2-decor-roster folders.
+
+1. Run `python scripts/scan-image-diagnostics.py SOURCE DIAGNOSTICS.json`.
+2. Run `node scripts/scan-offline.mjs --source SOURCE --job PRIVATE_JOB_DIR --baseline STATE.json --revision REV --census REVIEWED_CENSUS.json --diagnostics DIAGNOSTICS.json`.
+3. Optionally append `--stop-after 12` to test recovery; rerun with the same arguments (without stop-after). The manifest verifies the SHA-256 of both original and copied evidence. A completed report is immutable; an identical rerun is a no-op.
+4. To transfer a stopped job, copy the entire private job folder (manifest and evidence) and provide the same source, baseline and diagnostics. Do not transfer while the lock is active. A crashed process can leave .scan.lock; verify that its recorded host/PID is stopped before removing that lock manually.
+5. Review the report. The image comparison identifies possible overlaps/same views only; it is not a reliable individual classifier. The report uses independently reviewed census data, and explicitly marks other fields as not rescanned.
+6. To publish a report, place the following object in a private request file: kind=publishArchived, report=the report object. Run `node scripts/scan-cloud.mjs REQUEST.json` for a transaction rolled back by default; append `--apply` only to publish metadata. Existing snapshots and operations are preserved.
+
+## Plan and future approved live capture
+`node scripts/scan-plan.mjs STATE.json quick|incremental|full BASE_REV` creates a ledger-derived plan (not a phone measurement). Optional PRIVATE_JOB_DIR and explicit PAGE_COUNTS_JSON create a live manifest without phone access.
+
+After the user approves the specific session, a separate operator must create a private claim request containing kind=claim, host=PC1 or PC2, jobId, mode, baseKey, revision, consent=true and a fresh 32-byte random hex token. Use the cloud command's explicit apply mode. Do not expose the token in logs or the dashboard. A second host must wait for release/expiry and obtain new approval. The data baseline must still match.
+
+The prototype `node scripts/scan-capture.mjs PRIVATE_CAPTURE_REQUEST.json` requires the approved manifest, cloud configuration, consent=true, host, jobId, token, account, endpoint, adb executable and jobFolder. It takes a single screenshot only if the expected package is foreground, the lease is valid, and the checkpoint is unchanged. Manually navigate to the correct next page. This adapter is not yet tested on POCO. Release the lease via a private request with kind=release, host, jobId, token.
+
+## Known gaps
+- Automatic screen navigation, layout/individual detection, exact decor/friendship/favorite recognition, and seed recognition are not implemented to a production-ready level.
+- The image diagnostics are intentionally conservative; low-confidence pairs require visual review. No image is dropped.
+- The archived report is not a new complete inventory. The live capture-to-reviewed-snapshot pipeline and cross-PC end-to-end tests remain pending.
+- Do not claim a complete scan or apply new snapshot counts without actual evidence and reconciliation.
