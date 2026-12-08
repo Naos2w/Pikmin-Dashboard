@@ -1,6 +1,7 @@
 import React,{useState} from 'react';
 import {COLOR_NAMES,COLOR_SWATCHES,ordinaryTargets,combatTargets,phaseLabels,policy,classify,total,type DecorPhase,type DecorAccount} from './allocation-model';
 import './allocation.css';
+import {SpeciesIcon} from './visual-icons';
 
 type ID='main'|'c1'|'c2';
 const ACC=[{id:'main',name:'主帳號'},{id:'c1',name:'C1'},{id:'c2',name:'C2'}] as const;
@@ -12,7 +13,7 @@ function Stack({segments,capacity,label}:{segments:Segment[];capacity:number;lab
  return <div className="decor-stack" role="img" aria-label={label+'：'+segments.filter(s=>s.n>0).map(s=>groupNames[s.kind]+' '+(s.caption??s.n)).join('，')}>{segments.filter(s=>s.n>0).map(s=><div className={'decor-segment '+s.kind} style={{width:100*s.n/width+'%'}} key={s.kind} title={groupNames[s.kind]+' '+(s.caption??s.n)}>{s.n/width>=0.09&&<span>{s.caption??s.n}</span>}</div>)}</div>;
 }
 function Legend({unknown=false}:{unknown?:boolean}){return <div className="decor-legend">{(['ordinary','former','current',...(unknown?['unknown']:[]),'reserve'] as Group[]).map(k=><span key={k}><i className={'decor-key '+k}/>{groupNames[k]}</span>)}</div>}
-function Color({i}:{i:number}){return <span className="color-name"><span className="dot" style={{background:COLOR_SWATCHES[i]}}/>{COLOR_NAMES[i]}</span>}
+function Color({i}:{i:number}){return <span className="color-name"><SpeciesIcon speciesIndex={i}/>{COLOR_NAMES[i]}</span>}
 function value(n:number|null,exact=true){return n===null?'待盤點':exact?String(n):n>0?'≥ '+n:'待盤點'}
 export function DecorOverview({accounts,capacity,allowVerified=true}:{accounts:Record<ID,DecorAccount>;capacity:number;allowVerified?:boolean}){
  const [phase,setPhase]=useState<DecorPhase>('transition');

@@ -2,6 +2,7 @@ import React,{useEffect,useState} from 'react';
 import {createAuthClient} from '@neon/auth';
 import {BetterAuthVanillaAdapter} from '@neon/auth/vanilla/adapters';
 import './cloud-auth.css';
+import {ThemeControl} from './theme';
 import {getApiToken,type AuthResult,type AuthSession} from './auth-token';
 import {loginFailureMessage} from './auth-response';
 
@@ -115,6 +116,7 @@ export function CloudGate({children}:{children:React.ReactNode}){
   }
   if(phase==='ready')return <><div className="cloud-session"><span>私人雲端模式</span><button className="refresh" onClick={()=>void signOut()}>登出</button></div>{children}</>;
   return <main className="auth-shell"><section className="panel auth-card">
+    <div className="auth-theme"><ThemeControl/></div>
     <div className="brand"><span className="sprout" aria-hidden="true">✳</span><div><h1>Pikmin Dashboard</h1><p>私人雲端皮克敏管理</p></div></div>
     <h2>{phase==='checking'?'正在確認登入狀態':'登入管理介面'}</h2>
     {phase==='checking'?<p role="status">正在驗證安全連線…</p>:!authUrl?<p className="auth-message" role="alert">登入服務尚未設定，私人資料不會載入。</p>:<form onSubmit={signIn}>

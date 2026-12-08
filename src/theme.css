@@ -1,0 +1,23 @@
+/* Semantic palette. Artwork references are links, not third-party image requests. */
+:root{color-scheme:light;--page:#f3f6f1;--surface:#ffffff;--surface-soft:#f6f8f5;--surface-raised:#eef2ec;--surface-selected:#ffffff;--line:#dce5d9;--line-subtle:#e9eee7;--text:#263b32;--secondary:#52685b;--muted:#65756a;--accent:#316c4e;--accent-strong:#2e714b;--focus:#648e75;--accent-soft:#dcebdc;--button:#427d55;--button-hover:#356847;--on-button:#ffffff;--positive:#336348;--positive-bg:#e8f2e8;--positive-line:#d6e8d5;--warning:#80652d;--warning-bg:#faf5e8;--warning-line:#e7dbc0;--negative:#b34c36;--track:#e9eee6;--chart-green:#3d7955;--chart-gold:#b58a46;--chart-purple:#9274bc;--chart-unknown:#a6afa8;--chart-reserve:#dce3da;--chart-dark-text:#273b30;--shadow:#263b3212;--species-outline:#243a3024;--icon-bg:#eaf1e8;--icon-fg:#477052}
+:root[data-theme="dark"]{color-scheme:dark;--page:#151d19;--surface:#1e2923;--surface-soft:#25332b;--surface-raised:#2c3a32;--surface-selected:#3a5042;--line:#3b4b40;--line-subtle:#324137;--text:#e9f1eb;--secondary:#c4d3c7;--muted:#aabeb0;--accent:#a4dbb3;--accent-strong:#b0e3bc;--focus:#a5d7b4;--accent-soft:#2b4734;--button:#477b56;--button-hover:#3a6947;--on-button:#ffffff;--positive:#ace0b9;--positive-bg:#243e2c;--positive-line:#3d6046;--warning:#f0cb85;--warning-bg:#3c3223;--warning-line:#645239;--negative:#ffb5a4;--track:#34443a;--chart-green:#3f7451;--chart-gold:#c3a061;--chart-purple:#a68acc;--chart-unknown:#8e9c94;--chart-reserve:#44554a;--chart-dark-text:#142019;--shadow:#00000040;--species-outline:#ffffff35;--icon-bg:#304638;--icon-fg:#b4dfbd}
+:root{background:var(--page);color:var(--text)}
+body{background:var(--page)}
+.header-actions{display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap}
+.theme-control{display:inline-flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:5px 7px;color:var(--secondary);font-size:12px;white-space:nowrap;min-height:38px}
+.theme-control svg{width:17px;height:17px;flex:none;color:var(--accent)}
+.theme-control select{background:transparent;color:var(--text);border:none;font:inherit;max-width:100%;min-height:26px;cursor:pointer}
+.theme-control select:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.theme-control option{background:var(--surface);color:var(--text)}
+.auth-theme{display:flex;justify-content:flex-end;margin-bottom:14px}
+:root[data-theme="dark"] .auth-card{box-shadow:0 12px 38px var(--shadow)}
+:root[data-theme="dark"] ::selection{background:#597963;color:#fff}
+@media(max-width:640px){.header-actions{gap:5px;flex-shrink:0}.theme-control{min-height:32px;padding:2px 5px;gap:3px}.theme-control svg{width:14px;height:14px}.theme-label{display:none}.theme-control select{font-size:12px}.header-actions .refresh{min-height:32px;padding:6px}.brand{min-width:0}.brand h1{overflow-wrap:anywhere}}
+
+/* Chart segment labels need independent contrast against their fills. */
+.decor-segment.current,.decor-segment.former,.decor-segment.unknown,.allocation div:nth-child(2){color:var(--chart-dark-text)}
+.decor-segment.reserve,.allocation div:nth-child(3){color:var(--text)}
+.decor-goal-tick{background:var(--accent)}
+:root[data-theme="dark"] .decor-icon[data-sticker="green"]{color:#a0dfab}
+:root[data-theme="dark"] .decor-icon[data-sticker="blue"]{color:#9acaff}
+:root[data-theme="dark"] .decor-icon[data-sticker="yellow"]{color:#f2cd70}
