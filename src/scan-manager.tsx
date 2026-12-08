@@ -32,6 +32,25 @@ function RecognitionReview({manager,archiveId}:{manager:unknown;archiveId:string
  </section>;
 }
 
+function RefinementReview({manager,archiveId}:{manager:unknown;archiveId:string|undefined}){
+ const m=manager as any,wrapper=m?.recognitionRefinement,s=wrapper?.summary;
+ if(!archiveId||wrapper?.archiveId!==archiveId||wrapper?.baselineHash!==m?.recognition?.hash||s?.schema!=='recognition-refinement-v1'||s.automaticInventory!==false||s.inventoryDeduplicated!==false)return null;
+ const c=s.counts,g=s.captureGate,h=s.holdout;
+ if(!c||!g||!h||!num(h.sampleCount)||!['previousVariantHints','refinedVariantHints','localStickerHints','adjacentPairs'].every(k=>num(c[k]))||!['no_progress','retry_smaller_scroll','review_partial_overlap','review_contiguous_overlap'].every(k=>num(g[k])))return null;
+ const metric=(x:Metric)=>x&&num(x.labeled)&&num(x.predicted)&&num(x.correct)&&x.correct<=x.predicted&&x.predicted<=x.labeled;
+ if(!metric(h.previous)||!metric(h.refined))return null;
+ const pct=(n:number,d:number)=>d?(100*n/d).toFixed(1)+'%':'—';
+ return <section className="panel audit-panel scan-panel">
+  <div className="audit-heading"><div><h2>精確款式與跨頁強化</h2><p>歷史影像 · {fmt(s.createdAt)} · 仍需人工複核</p></div></div>
+  <div className="audit-metrics">{[{n:'舊款式提示',v:c.previousVariantHints},{n:'新款式提示',v:c.refinedVariantHints},{n:'局部貼紙提示',v:c.localStickerHints},{n:'新增抽查樣本',v:h.sampleCount}].map(x=><div className="audit-metric" key={x.n}><span>{x.n}</span><strong>{x.v}</strong></div>)}</div>
+  <div className="audit-subheading"><h3>相同新增樣本的比較</h3><p>C1/C2 不同於上一輪評估的普通路邊款式；不是全圖鑑準確率。</p></div>
+  <div className="table-wrap"><table className="scan-table"><thead><tr><th>版本</th><th>正確／作答</th><th>正確率</th><th>涵蓋率</th></tr></thead><tbody>{([['舊版',h.previous],['局部辨識新版',h.refined]] as [string,Metric][]).map(([name,v])=><tr key={name}><td>{name}</td><td>{v.correct}/{v.predicted}</td><td>{pct(v.correct,v.predicted)}</td><td>{pct(v.predicted,v.labeled)}</td></tr>)}</tbody></table></div>
+  <div className="audit-subheading"><h3>跨頁取樣驗收</h3><p>不將同畫面重複擷取當成新個體。捲動後須取得足夠的共同列，再由人工確認。</p></div>
+  <div className="audit-metrics">{[{n:'未移動畫面',v:g.no_progress},{n:'需縮小位移重查',v:g.retry_smaller_scroll},{n:'部分重疊待查',v:g.review_partial_overlap},{n:'足夠共同列待查',v:g.review_contiguous_overlap}].map(x=><div className="audit-metric" key={x.n}><span>{x.n}</span><strong>{x.v}</strong></div>)}</div>
+  <p className="audit-info">規劃每次畫面位移約一列，要求至少兩列具有強文字區域對齊證據；實際手機滑動距離尚未驗證。金幣與黃色貼紙仍可能混淆。這些提示不會直接增減庫存或合併個體。</p>
+ </section>;
+}
+
 export function ScanManager({manager,revision,lastSnapshotAt}:{manager:unknown;revision:number|null;lastSnapshotAt:string}){
  const r=reportOf(manager);const lease=(manager as any)?.lease;
  const active=lease&&['PC1','PC2'].includes(lease.host)&&Number.isFinite(Date.parse(lease.expiresAt))&&Date.parse(lease.expiresAt)>Date.now();
@@ -53,5 +72,6 @@ export function ScanManager({manager,revision,lastSnapshotAt}:{manager:unknown;r
   </>}
  </section>
  <RecognitionReview manager={manager} archiveId={r?.id}/>
+ <RefinementReview manager={manager} archiveId={r?.id}/>
  </>
 }

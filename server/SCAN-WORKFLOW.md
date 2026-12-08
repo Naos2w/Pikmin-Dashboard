@@ -34,6 +34,13 @@ Requires Python with Pillow. Uses archived five-column 1280x2772 roster screensh
 - Publish only the whitelisted aggregate summary via kind=publishRecognition, archiveId and summary, using the existing scan-cloud dry-run and explicit apply flow. Individual crops, names, evidence paths, annotations, and CSV remain private.
 - Roadside reference suggestions have incomplete class coverage, no rare coin validation, and are not accepted as exact inventory or release identities.
 
+## Phase 04.3 — local sticker refinement and overlap acceptance
+- Run `python scripts/refine-recognition.py SOURCE PRIVATE_V2/recognition-benchmark.json PRIVATE_ANNOTATIONS.json PRIVATE_HOLDOUT.json PRIVATE_V3`. The holdout schema refinement-holdout-v1 uses rows with account, page, heartY, col, species and variant. Use independently annotated C1/C2 pages not used in the prior variant benchmark.
+- Local pastel ring plus dark glyph matching is only a sticker suggestion. Strong prior coin templates are a separate fallback; absence of a detected sticker never establishes a coin. Ordinary yellow sticker and coin still have false positives; rare variants are not validated.
+- A single consistent scroll offset, independent name/location evidence, and conflict rejection support adjacent-row review. The capture gate distinguishes stationary screens, partial overlap and missing evidence. Aim for one actual row of screen displacement (about 267 half-resolution pixels here), and at least two strongly matching rows; no unverified row is merged or counted as a persistent individual.
+- The archived files may not contain enough shared visible rows for exact deduplication. This gate is a future capture acceptance policy, not an implemented automatic swipe/recapture loop.
+- Publish only aggregate refinement diagnostics with kind=publishRefinement, archiveId, summary. The server requires the prior evidence digest and preserves both the previous benchmark and inventory ledger. Keep the raw crops and CSV private.
+
 ## Known gaps
 - Automatic screen navigation, layout/individual detection, exact decor/friendship/favorite recognition, and seed recognition are not implemented to a production-ready level.
 - The image diagnostics are intentionally conservative; low-confidence pairs require visual review. No image is dropped.
