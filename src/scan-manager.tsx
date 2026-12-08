@@ -71,6 +71,26 @@ function OrdinaryReferenceReview({manager,archiveId}:{manager:unknown;archiveId:
  </section>;
 }
 
+function DexFilterReview({manager,archiveId}:{manager:unknown;archiveId:string|undefined}){
+ const m=manager as any,w=m?.dexFilterEvidence,s=w?.summary;
+ if(!archiveId||w?.archiveId!==archiveId||w?.baselineHash!==m?.ordinaryReference?.hash||m?.ordinaryReference?.baselineHash!==m?.recognitionRefinement?.hash||s?.schema!=='dex-filter-evidence-summary-v1'||s.automaticInventory!==false)return null;
+ const c=s.counts,e=s.evaluation,g=s.groups;
+ if(!c||!e||!g||!['screens','calibrationScreens','validationScreens','singleColorScreens','noListOrHeaderOnly'].every(k=>num(c[k]))||c.exactVariantAssigned!==0)return null;
+ const valid=(v:Metric)=>v&&num(v.labeled)&&num(v.predicted)&&num(v.correct)&&v.correct<=v.predicted&&v.predicted<=v.labeled;
+ const metrics=[['category','來源分類'],['state','清單顯示狀態'],['selected','單色篩選'],['listed','可見個體名稱數']] as const;
+ const groups=[['restaurantColors','餐廳'],['sweetColors','甜點店']] as const;
+ if(!metrics.every(([k])=>valid(e[k]))||!groups.every(([k])=>g[k]&&['screens','visibleCards','colorPresent','loadingOrUnclear'].every(f=>num(g[k][f]))))return null;
+ const pct=(n:number,d:number)=>d?(100*n/d).toFixed(1)+'%':'—';
+ return <section className="panel audit-panel scan-panel">
+ <div className="audit-heading"><div><h2>遊戲圖鑑分類與篩選證據</h2><p>獨立歷史詳細畫面 · {fmt(s.createdAt)} · 不會寫入持有庫存</p></div></div>
+ <div className="audit-metrics">{[{n:'詳細截圖',v:c.screens},{n:'校準以外測試',v:c.validationScreens},{n:'單色篩選畫面',v:c.singleColorScreens},{n:'未顯示持有清單',v:c.noListOrHeaderOnly}].map(x=><div className="audit-metric" key={x.n}><span>{x.n}</span><strong>{x.v}</strong></div>)}</div>
+ <div className="table-wrap"><table className="scan-table"><thead><tr><th>辨識項目</th><th>正確／作答</th><th>正確率</th><th>作答／標註</th><th>涵蓋率</th></tr></thead><tbody>{metrics.map(([k,name])=>{const v=e[k] as Metric;return <tr key={k}><td>{name}</td><td>{v.correct}/{v.predicted}</td><td>{pct(v.correct,v.predicted)}</td><td>{v.predicted}/{v.labeled}</td><td>{pct(v.predicted,v.labeled)}</td></tr>})}</tbody></table></div>
+ <div className="audit-subheading"><h3>單色篩選畫面觀察</h3><p>包含校準畫面；可見名稱不等於已佩戴飾品，也不是新的庫存盤點。</p></div>
+ <div className="table-wrap"><table className="scan-table"><thead><tr><th>分類</th><th>篩選畫面</th><th>可見名稱</th><th>有模型色彩提示</th><th>載入中／不明</th></tr></thead><tbody>{groups.map(([k,name])=>{const v=g[k];return <tr key={k}><td>{name}</td><td>{v.screens}</td><td>{v.visibleCards}</td><td>{v.colorPresent}</td><td>{v.loadingOrUnclear}</td></tr>})}</tbody></table></div>
+ <p className="audit-info">歷史圖鑑解鎖、清單列出、已佩戴和精確款式分開核對。冰凍色選鈕若截斷則不猜測；未看到清單不代表持有數為零。此輪未自動指派任何精確款式，稀有狀態與實機導覽仍待驗證。</p>
+ </section>;
+}
+
 export function ScanManager({manager,revision,lastSnapshotAt}:{manager:unknown;revision:number|null;lastSnapshotAt:string}){
  const r=reportOf(manager);const lease=(manager as any)?.lease;
  const active=lease&&['PC1','PC2'].includes(lease.host)&&Number.isFinite(Date.parse(lease.expiresAt))&&Date.parse(lease.expiresAt)>Date.now();
@@ -94,5 +114,6 @@ export function ScanManager({manager,revision,lastSnapshotAt}:{manager:unknown;r
  <RecognitionReview manager={manager} archiveId={r?.id}/>
  <RefinementReview manager={manager} archiveId={r?.id}/>
  <OrdinaryReferenceReview manager={manager} archiveId={r?.id}/>
+ <DexFilterReview manager={manager} archiveId={r?.id}/>
  </>
 }

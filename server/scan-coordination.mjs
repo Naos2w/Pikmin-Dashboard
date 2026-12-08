@@ -4,6 +4,7 @@ import {assertArchivedReport,reportHash,MODES} from './scan-core.mjs';
 import {validateRecognitionSummary} from './recognition-summary.mjs';
 import {validateRefinement} from './recognition-refinement.mjs';
 import {validateOrdinaryReference} from './ordinary-reference-summary.mjs';
+import {validateDexFilterEvidence} from './dex-filter-summary.mjs';
 const fail=(m,status=409)=>{throw Object.assign(new Error(m),{status})};
 const check=(ok,m,status)=>{if(!ok)fail(m,status)};
 const tokenHash=t=>createHash('sha256').update(t).digest('hex');
@@ -50,6 +51,13 @@ export function scanTransition(data,events,body,now=new Date().toISOString()){
   if(old?.archiveId===archive.id&&old.hash===hash)return {data,manager,changed:false};
   if(old?.archiveId===archive.id)check(Date.parse(summary.createdAt)>=Date.parse(old.summary.createdAt),'Older reference cannot replace newer evaluation');
   manager.ordinaryReference={archiveId:archive.id,baselineHash:prior.hash,summary,hash,publishedAt:now};
+ }else if(body.kind==='publishDexFilterEvidence'){
+  const archive=manager.offlineValidation?.report,prior=manager.ordinaryReference;
+  check(archive?.id===body.archiveId&&prior?.archiveId===archive.id&&prior.baselineHash===manager.recognitionRefinement?.hash&&manager.recognitionRefinement?.baselineHash===manager.recognition?.hash,'Ordinary reference baseline changed');
+  const summary=validateDexFilterEvidence(body.summary,prior.summary),hash=reportHash(summary),old=manager.dexFilterEvidence;
+  if(old?.archiveId===archive.id&&old.hash===hash&&old.baselineHash===prior.hash)return {data,manager,changed:false};
+  if(old?.archiveId===archive.id)check(Date.parse(summary.createdAt)>=Date.parse(old.summary.createdAt),'Older detail screen report cannot replace newer evaluation');
+  manager.dexFilterEvidence={archiveId:archive.id,baselineHash:prior.hash,summary,hash,publishedAt:now};
  }else if(body.kind==='claim'){
   check(validId(body.jobId)&&hostOk(body.host)&&MODES.includes(body.mode)&&validToken(body.token),'Invalid lease request',400);
   check(body.consent===true,'POCO connection requires explicit session approval',403);
