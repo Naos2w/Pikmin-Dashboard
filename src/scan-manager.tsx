@@ -91,6 +91,37 @@ function DexFilterReview({manager,archiveId}:{manager:unknown;archiveId:string|u
  </section>;
 }
 
+function DexScanReplayReview({manager,archiveId}:{manager:unknown;archiveId:string|undefined}){
+ const m=manager as any,w=m?.dexScanReplay,s=w?.summary;
+ if(!archiveId||w?.archiveId!==archiveId||w?.baselineHash!==m?.dexFilterEvidence?.hash||m?.dexFilterEvidence?.baselineHash!==m?.ordinaryReference?.hash||s?.schema!=='dex-scan-replay-summary-v1'||s.automaticInventory!==false||s.liveNavigationValidated!==false)return null;
+ const c=s.counts,rs=s.reasons;
+ const cats=[['restaurant','餐廳'],['sweet','甜點店'],['cafe','咖啡廳'],['water','水邊']] as const;
+ const reasons=[['wrong_category','分類不符'],['list_not_visible','未顯示清單'],['wrong_color','顏色不符'],['color_not_verified','選色未確認'],['empty_unverified','空清單未確認'],['model_unclear','模型不明／載入中'],['duplicate_frame','重複影像']] as const;
+ if(!c||!rs||!['plannedTasks','review_ready','needs_review','not_captured','frameAttempts','visibleCardsForReview'].every(k=>num(c[k]))||c.exactVariantAssigned!==0||c.inventoryApplied!==0||!reasons.every(([k])=>num(rs[k]))||!IDS.every(a=>cats.every(([k])=>['review_ready','needs_review','not_captured'].every(f=>num(s.accounts?.[a]?.[k]?.[f])))))return null;
+ return <section className="panel audit-panel scan-panel">
+  <div className="audit-heading"><div><h2>分類與顏色盤點執行器</h2><p>歷史重播 · {fmt(s.createdAt)} · 四分類／八色／三帳號</p></div></div>
+  <div className="audit-metrics">{[{n:'規劃任務',v:c.plannedTasks},{n:'取得可複核畫面',v:c.review_ready},{n:'異常待確認',v:c.needs_review},{n:'尚缺截圖',v:c.not_captured}].map(x=><div className="audit-metric" key={x.n}><span>{x.n}</span><strong>{x.v}</strong></div>)}</div>
+  <div className="table-wrap"><table className="scan-table"><thead><tr><th>帳號</th><th>分類</th><th>可複核</th><th>異常待查</th><th>缺截圖</th></tr></thead><tbody>{IDS.flatMap(a=>cats.map(([k,name])=>{const v=s.accounts[a][k];return <tr key={a+k}><td>{labels[a]}</td><td>{name}</td><td>{v.review_ready}</td><td>{v.needs_review}</td><td>{v.not_captured}</td></tr>}))}</tbody></table></div>
+  <div className="audit-subheading"><h3>異常重拍決策</h3><p>共 {c.frameAttempts} 次歷史畫面嘗試；每個任務最多 {s.retryLimit} 次，缺證據即轉人工複核。</p></div>
+  <div className="scan-diagnostics">{reasons.map(([k,name])=><span key={k}>{name} <b>{rs[k]}</b></span>)}</div>
+  <p className="audit-info">此為離線流程重播，並非手機盤點結果。可複核的 {c.visibleCardsForReview} 個名稱畫面仍需確認是否佩戴、精確款式及完整列表；未支援其他分類，不會寫入庫存。尚未接入實機自動導覽／重拍。</p>
+ </section>;
+}
+
+function DexNavigationReview({manager,archiveId}:{manager:unknown;archiveId:string|undefined}){
+ const m=manager as any,w=m?.dexNavigation,s=w?.summary;
+ if(!archiveId||w?.archiveId!==archiveId||w?.baselineHash!==m?.dexScanReplay?.hash||w?.overlapHash!==m?.recognitionRefinement?.hash||s?.schema!=='dex-navigation-summary-v1'||s.automaticInventory!==false||s.liveNavigationValidated!==false||s.policy?.deviceCommandsEnabled!==false)return null;
+ const c=s.counts,o=s.overlap;
+ if(!c||!o||!['replayedTasks','firstPagesForReview','blockedBeforePage','observations','recoveryRequests','acceptedContinuationPages','completeFilteredLists','inventoryApplied'].every(k=>num(c[k]))||!['pairs','no_progress','retry_smaller_scroll','review_partial_overlap','review_contiguous_overlap'].every(k=>num(o[k]))||c.inventoryApplied!==0)return null;
+ return <section className="panel audit-panel scan-panel">
+ <div className="audit-heading"><div><h2>導覽狀態機與跨頁驗收</h2><p>離線導覽重播 · {fmt(s.createdAt)} · 未啟用手機控制</p></div></div>
+ <div className="audit-metrics">{[{n:'重播分類任務',v:c.replayedTasks},{n:'首張可複核畫面',v:c.firstPagesForReview},{n:'異常恢復請求',v:c.recoveryRequests},{n:'首張畫面前受阻',v:c.blockedBeforePage}].map(x=><div className="audit-metric" key={x.n}><span>{x.n}</span><strong>{x.v}</strong></div>)}</div>
+ <div className="audit-subheading"><h3>獨立歷史跨頁檢查</h3><p>共 {o.pairs} 組相鄰畫面，與分類任務重播分開評估。</p></div>
+ <div className="audit-metrics">{[{n:'未移動',v:o.no_progress},{n:'縮小滑動重查',v:o.retry_smaller_scroll},{n:'部分重疊待查',v:o.review_partial_overlap},{n:'具兩列強重疊',v:o.review_contiguous_overlap}].map(x=><div className="audit-metric" key={x.n}><span>{x.n}</span><strong>{x.v}</strong></div>)}</div>
+ <p className="audit-info">每個任務連續 {s.policy.maxFailures} 次失敗即轉人工複核；跨頁須綁定同一任務及已接受畫面。真實歷史分類清單完整確認 {c.completeFilteredLists} 組、續頁驗收 {c.acceptedContinuationPages} 張、庫存套用 {c.inventoryApplied} 筆。尚未驗證實機滑動或全清單末端。</p>
+ </section>;
+}
+
 export function ScanManager({manager,revision,lastSnapshotAt}:{manager:unknown;revision:number|null;lastSnapshotAt:string}){
  const r=reportOf(manager);const lease=(manager as any)?.lease;
  const active=lease&&['PC1','PC2'].includes(lease.host)&&Number.isFinite(Date.parse(lease.expiresAt))&&Date.parse(lease.expiresAt)>Date.now();
@@ -115,5 +146,7 @@ export function ScanManager({manager,revision,lastSnapshotAt}:{manager:unknown;r
  <RefinementReview manager={manager} archiveId={r?.id}/>
  <OrdinaryReferenceReview manager={manager} archiveId={r?.id}/>
  <DexFilterReview manager={manager} archiveId={r?.id}/>
+ <DexScanReplayReview manager={manager} archiveId={r?.id}/>
+ <DexNavigationReview manager={manager} archiveId={r?.id}/>
  </>
 }

@@ -5,6 +5,8 @@ import {validateRecognitionSummary} from './recognition-summary.mjs';
 import {validateRefinement} from './recognition-refinement.mjs';
 import {validateOrdinaryReference} from './ordinary-reference-summary.mjs';
 import {validateDexFilterEvidence} from './dex-filter-summary.mjs';
+import {validateDexScanReplay} from './dex-scan-replay-summary.mjs';
+import {validateDexNavigation} from './dex-navigation-summary.mjs';
 const fail=(m,status=409)=>{throw Object.assign(new Error(m),{status})};
 const check=(ok,m,status)=>{if(!ok)fail(m,status)};
 const tokenHash=t=>createHash('sha256').update(t).digest('hex');
@@ -58,6 +60,20 @@ export function scanTransition(data,events,body,now=new Date().toISOString()){
   if(old?.archiveId===archive.id&&old.hash===hash&&old.baselineHash===prior.hash)return {data,manager,changed:false};
   if(old?.archiveId===archive.id)check(Date.parse(summary.createdAt)>=Date.parse(old.summary.createdAt),'Older detail screen report cannot replace newer evaluation');
   manager.dexFilterEvidence={archiveId:archive.id,baselineHash:prior.hash,summary,hash,publishedAt:now};
+ }else if(body.kind==='publishDexScanReplay'){
+  const archive=manager.offlineValidation?.report,prior=manager.dexFilterEvidence;
+  check(archive?.id===body.archiveId&&prior?.archiveId===archive.id&&prior.baselineHash===manager.ordinaryReference?.hash,'Detail evidence baseline changed');
+  const summary=validateDexScanReplay(body.summary,prior.summary),hash=reportHash(summary),old=manager.dexScanReplay;
+  if(old?.archiveId===archive.id&&old.hash===hash&&old.baselineHash===prior.hash)return {data,manager,changed:false};
+  if(old?.archiveId===archive.id)check(Date.parse(summary.createdAt)>=Date.parse(old.summary.createdAt),'Older replay cannot replace newer evidence');
+  manager.dexScanReplay={archiveId:archive.id,baselineHash:prior.hash,summary,hash,publishedAt:now};
+ }else if(body.kind==='publishDexNavigation'){
+  const archive=manager.offlineValidation?.report,prior=manager.dexScanReplay,refinement=manager.recognitionRefinement;
+  check(archive?.id===body.archiveId&&prior?.archiveId===archive.id&&prior.baselineHash===manager.dexFilterEvidence?.hash&&refinement?.archiveId===archive.id&&refinement.baselineHash===manager.recognition?.hash,'Navigation baseline changed');
+  const summary=validateDexNavigation(body.summary,prior.summary,refinement.summary),hash=reportHash(summary),old=manager.dexNavigation;
+  if(old?.archiveId===archive.id&&old.hash===hash&&old.baselineHash===prior.hash&&old.overlapHash===refinement.hash)return {data,manager,changed:false};
+  if(old?.archiveId===archive.id)check(Date.parse(summary.createdAt)>=Date.parse(old.summary.createdAt),'Older navigation report cannot replace newer evaluation');
+  manager.dexNavigation={archiveId:archive.id,baselineHash:prior.hash,overlapHash:refinement.hash,summary,hash,publishedAt:now};
  }else if(body.kind==='claim'){
   check(validId(body.jobId)&&hostOk(body.host)&&MODES.includes(body.mode)&&validToken(body.token),'Invalid lease request',400);
   check(body.consent===true,'POCO connection requires explicit session approval',403);
