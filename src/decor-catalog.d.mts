@@ -1,0 +1,11 @@
+export type CatalogKind='ordinary'|'rare'|'weather'|'regional';
+export type CatalogSpecies='red'|'yellow'|'blue'|'purple'|'white'|'winged'|'rock'|'ice';
+export type CatalogVariant={category:string;categoryName:string;series:string;name:string;species:CatalogSpecies;kind:CatalogKind};
+export const CATALOG_DATE:string;
+export const CATALOG_SOURCES:{name:string;url:string}[];
+export const CATALOG:CatalogVariant[];
+export const CATEGORIES:{id:string;name:string}[];
+export const CATALOG_UNCERTAINTY:string;
+export function speciesIndex(s:string):number;
+export function isCatalogCategory(s:unknown):boolean;
+export function isCatalogVariant(category:string,series:string,color?:number|null):boolean;

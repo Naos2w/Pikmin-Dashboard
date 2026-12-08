@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
 import {ordinaryReleaseState,normalizeOrdinaryRelease} from './ordinary-release.mjs';
+import {blankSeedDetails,normalizeSeedAction,applySeedDetails,validateSeedDetails} from './seed-provenance.mjs';
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, unlinkSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -74,6 +75,8 @@ function apply(a,marks,op,d){
       // The old snapshot's decor breakdown no longer describes this independently audited variant.
       delete a.decorCounts;delete a.decorSeries;delete a.heartsTotals;delete a.eventEstimate;break;
     }
+    case 'seedIdentify':
+    case 'seedDecorated': break; // Metadata-only: never creates or consumes additional seedlings.
     case 'collect': seedChange(a,op.seedType,op.color,false,1);break;
     case 'plant': seedChange(a,op.seedType,op.color,false,-1);seedChange(a,op.seedType,op.color,true,1);break;
     case 'hatch':
@@ -91,11 +94,12 @@ export function project(d,events){
   assert(d.schemaVersion===1&&Array.isArray(d.snapshots)&&d.snapshots.length,'盤點資料格式不符。',500);
   const base=d.snapshots.at(-1), key=baseKey(base), current=structuredClone(base);
   const marks={main:[],c1:[],c2:[]};
+  const seedDetails=blankSeedDetails();
   const relevant=events.filter(e=>e.baseKey===key);
   const undone=new Set(relevant.filter(e=>e.kind==='undo').map(e=>e.targetId));
   const active=relevant.filter(e=>e.kind!=='undo'&&!undone.has(e.id));
-  for(const e of active){assert(accountIds.includes(e.account),'操作紀錄帳號不符。',500);apply(current.accounts[e.account],marks[e.account],e,d);}
-  return {baseKey:key,revision:events.length,data:d,current,marks,activeIds:active.map(e=>e.id),ordinaryRelease:ordinaryReleaseState(d,events,current,key),
+  for(const e of active){assert(accountIds.includes(e.account),'操作紀錄帳號不符。',500);const a=current.accounts[e.account];applySeedDetails(a,seedDetails[e.account],e);apply(a,marks[e.account],e,d);validateSeedDetails(a,seedDetails[e.account]);}
+  return {baseKey:key,revision:events.length,data:d,current,marks,seedDetails,activeIds:active.map(e=>e.id),ordinaryRelease:ordinaryReleaseState(d,events,current,key),
     latestUndo:Object.fromEntries(accountIds.map(id=>[id,active.findLast(e=>e.account===id)?.id??null])),
     history:events.slice(-300).reverse().map(e=>({...e,archived:e.baseKey!==key,undone:undone.has(e.id)}))};
 }
@@ -108,7 +112,7 @@ export function transact(d,events,body,now=new Date().toISOString()){
   const x=body.action;assert(x&&accountIds.includes(x.account),'帳號無效。');
   const a=state.current.accounts[x.account];validateAccount(a,d);
   if(x.kind==='release'&&d.lastAttempt?.ordinaryVariantCensus)fail('新版逐款盤點已存在，舊候選索引僅供查閱。',409);
-  const op=x.kind==='ordinaryRelease'?normalizeOrdinaryRelease(x,state):normalizeAction(x,a,state.marks[x.account]);
+  const op=x.kind==='ordinaryRelease'?normalizeOrdinaryRelease(x,state):normalizeSeedAction(x,['seedIdentify','seedDecorated'].includes(x.kind)?null:normalizeAction(x,a,state.marks[x.account]),state);
   if(op.kind==='undo'){
     assert(state.latestUndo[op.account]===op.targetId,'只能復原該帳號最近一筆未復原操作。',409);
   }else if(op.kind==='release'&&state.marks[op.account].includes(op.candidate)===op.marked){

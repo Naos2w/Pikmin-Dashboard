@@ -1,0 +1,57 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {demo} from './fixtures/demo.mjs';
+import {project,transact} from '../server/records.mjs';
+import {CATALOG,CATEGORIES,isCatalogVariant} from '../src/decor-catalog.mjs';
+const step=(d,events,id,action)=>{const s=project(d,events);return transact(d,events,{requestId:'phase03-test-'+id,baseKey:s.baseKey,revision:s.revision,action});};
+const collect={account:'main',kind:'collect',seedType:'normal',color:0,seedDetail:{category:'restaurant',series:'chefHat',knownColor:0}};
+test('reference catalog has unique exact keys; distinct roadside variants and rare upgrades, and species restrictions',()=>{
+ assert.equal(new Set(CATALOG.map(x=>[x.category,x.series,x.species].join('|'))).size,CATALOG.length);
+ assert.equal(CATEGORIES.length,43);
+ assert.equal(CATALOG.filter(x=>x.category==='roadside'&&x.kind!=='rare').length,32);
+ assert.equal(CATALOG.filter(x=>x.category==='roadside'&&x.kind==='rare').length,8);
+ assert.equal(CATALOG.filter(x=>x.category==='park').length,32);
+ assert.equal(isCatalogVariant('sweet','macaron',7),false);
+ assert.equal(isCatalogVariant('themePark','ferrisWheel',2),true);
+ assert.equal(isCatalogVariant('airport','luggageTag',7),true);
+});
+test('identified collect/plant/hatch and acquired decor maintain the existing inventory and can be undone',()=>{
+ const d=structuredClone(demo),initial=project(d,[]);
+ const n=step(d,[],'collect',collect),id=n.events[0].id;
+ assert.equal(n.state.current.accounts.main.seedling.stored[0],1);
+ assert.equal(n.state.seedDetails.main[0].stage,'stored');
+ assert.throws(()=>step(d,n.events,'generic-plant',{account:'main',kind:'plant',seedType:'normal',color:0}),e=>e.status===409);
+ const p=step(d,n.events,'plant',{account:'main',kind:'plant',seedType:'normal',color:0,seedId:id});
+ assert.equal(p.state.current.accounts.main.seedling.stored[0],0);
+ assert.equal(p.state.current.accounts.main.seedling.planted[0],1);
+ assert.equal(p.state.seedDetails.main[0].stage,'planted');
+ const h=step(d,p.events,'hatch',{account:'main',kind:'hatch',seedType:'normal',color:0,source:'planted',currentEvent:false,seedId:id,decorResult:{status:'unadorned'}});
+ assert.equal(h.state.current.accounts.main.total,initial.current.accounts.main.total+1);
+ assert.equal(h.state.current.accounts.main.seedling.planted[0],0);
+ assert.equal(h.state.seedDetails.main[0].stage,'hatched');
+ assert.equal(h.state.seedDetails.main[0].result.status,'unadorned');
+ const g=step(d,h.events,'gift',{account:'main',kind:'seedDecorated',seedId:id,category:'restaurant',series:'chefHat',confirmed:true});
+ assert.equal(g.state.current.accounts.main.total,h.state.current.accounts.main.total);
+ assert.equal(g.state.seedDetails.main[0].result.status,'decorated');
+ assert.throws(()=>step(d,g.events,'gift-again',{account:'main',kind:'seedDecorated',seedId:id,category:'restaurant',series:'chefHat',confirmed:true}),e=>e.status===409);
+ const u=step(d,g.events,'undo-gift',{account:'main',kind:'undo',targetId:g.events.at(-1).id});
+ assert.equal(u.state.seedDetails.main[0].result.status,'unadorned');
+});
+test('tagging existing gold seed does not increase inventory, wrong account/color and invalid source fail closed',()=>{
+ const d=structuredClone(demo),x={account:'main',kind:'seedIdentify',seedType:'gold',stage:'stored',seedDetail:{category:'event',series:'Example event',knownColor:1}};
+ const n=step(d,[],'tag',x),id=n.events[0].id;
+ assert.equal(n.state.current.accounts.main.seedling.gold,1);
+ assert.equal(n.state.seedDetails.main.length,1);
+ assert.throws(()=>step(d,n.events,'tag-again',x),e=>e.status===409);
+ assert.throws(()=>step(d,n.events,'wrong-account',{account:'c1',kind:'plant',seedType:'gold',seedId:id}),e=>e.status===409);
+ assert.throws(()=>step(d,n.events,'wrong-color',{account:'main',kind:'hatch',seedType:'gold',color:2,source:'stored',currentEvent:true,seedId:id}),e=>e.status===409);
+ assert.throws(()=>step(d,[],'bad-rare',{...collect,seedDetail:{category:'restaurant',series:'chefHatRare'}}),e=>e.status===400);
+ const h=step(d,n.events,'event-hatch',{account:'main',kind:'hatch',seedType:'gold',color:1,source:'stored',currentEvent:true,seedId:id});
+ assert.equal(h.state.current.accounts.main.seedling.gold,0);assert.equal(h.state.seedDetails.main[0].currentEvent,true);
+});
+test('manual source labels are archived on new full snapshot and never double-consume physical seeds',()=>{
+ const d=structuredClone(demo),n=step(d,[],'collect-archive',collect),next=structuredClone(d);
+ const snap=structuredClone(n.state.current);snap.at='2026-12-09T00:00:00+08:00';snap.date='2026-12-09';next.snapshots.push(snap);next.lastAttempt={at:snap.at,status:'complete',detail:'New inventory'};
+ const s=project(next,n.events);
+ assert.equal(s.current.accounts.main.seedling.stored[0],1);assert.equal(s.seedDetails.main.length,0);assert.equal(s.history[0].archived,true);
+});

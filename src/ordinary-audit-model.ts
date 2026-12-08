@@ -18,7 +18,7 @@ export type LiveIndividual={name:string;discovered:string;steps:number;favorite:
 export type LiveGroup={account:AuditAccountId;species:Species;variant:string;keeper:LiveIndividual;candidates:LiveIndividual[]};
 export type ReleaseReview={cloudBaseRevision:string|number;accounts:Record<AuditAccountId,{candidates:ArchivedCandidate[];stageOneCount:number}>;priorityLiveVerification?:{observedThrough:string;groups:LiveGroup[];accountSummary:Record<AuditAccountId,{reviewed:number;priority:number;deferred:number}>}};
 export type ReleaseLedgerCandidate={id:string;account:AuditAccountId;category:string;series:string;species:Species;color:number;name:string;discovered:string;steps:number;evidence:string;eligible:boolean;recorded:boolean;recordId:string|null;canRecord:boolean;blockReason:string};
-export type ReleaseLedger={auditId:string;baseRevision:number;observedThrough:string;verifiedThrough:string;stale:boolean;staleReason:string;candidates:ReleaseLedgerCandidate[];projectedCensus:Census;eventHatches:number;recorded:number};
+export type ReleaseLedger={auditId:string;baseRevision:number;observedThrough:string;verifiedThrough:string;stale:boolean;staleReason:string;candidates:ReleaseLedgerCandidate[];projectedCensus:Census;eventHatches:number;ordinaryHatches?:number;decorAcquisitions?:number;recorded:number};
 export type AuditView={census:Census;observedCensus:Census;review:ReleaseReview|null;dex:Partial<Record<AuditAccountId,number>>;stale:boolean;staleReason:string;ledger:ReleaseLedger|null};
 const obj=(x:unknown):x is Record<string,any>=>typeof x==='object'&&x!==null&&!Array.isArray(x);
 const int=(x:unknown):x is number=>Number.isInteger(x)&&Number(x)>=0;
@@ -81,12 +81,12 @@ export function readAudit(attempt:unknown,revision:number|null,latestSnapshotAt:
  const accounts=attempt.roadsideAudit?.accounts;
  for(const id of ACCOUNT_IDS){const v=accounts?.[id]?.dexTotal;if(int(v))dex[id]=v;}
  let ledger:ReleaseLedger|null=null;
- if(review&&revision!==null&&obj(rawLedger)&&typeof rawLedger.auditId==='string'&&rawLedger.baseRevision===Number(review.cloudBaseRevision)&&rawLedger.observedThrough===census.observedThrough&&rawLedger.verifiedThrough===review.priorityLiveVerification?.observedThrough&&typeof rawLedger.stale==='boolean'&&typeof rawLedger.staleReason==='string'&&Array.isArray(rawLedger.candidates)&&int(rawLedger.recorded)&&int(rawLedger.eventHatches)){
+ if(review&&revision!==null&&obj(rawLedger)&&typeof rawLedger.auditId==='string'&&rawLedger.baseRevision===Number(review.cloudBaseRevision)&&rawLedger.observedThrough===census.observedThrough&&rawLedger.verifiedThrough===review.priorityLiveVerification?.observedThrough&&typeof rawLedger.stale==='boolean'&&typeof rawLedger.staleReason==='string'&&Array.isArray(rawLedger.candidates)&&int(rawLedger.recorded)&&int(rawLedger.eventHatches)&&int(rawLedger.ordinaryHatches??0)&&int(rawLedger.decorAcquisitions??0)){
   const projected=parseCensus(rawLedger.projectedCensus);
   const cs=rawLedger.candidates;
   const expected=Object.values(review.accounts).reduce((n,a)=>n+a.stageOneCount,0);
   const ids=new Set(cs.map(c=>c?.id));
-  if(projected&&projected.observedThrough===census.observedThrough&&cs.length===expected&&ids.size===expected&&cs.every(c=>obj(c)&&typeof c.id==='string'&&ACCOUNT_IDS.includes(c.account)&&species(c.species)&&typeof c.evidence==='string'&&typeof c.canRecord==='boolean'&&typeof c.recorded==='boolean'&&typeof c.blockReason==='string'&&(!c.recorded||!c.canRecord))&&cs.filter(c=>c.recorded).length===rawLedger.recorded&&projected.totals.rosterTotal===census.totals.rosterTotal+rawLedger.eventHatches-rawLedger.recorded)ledger=rawLedger as ReleaseLedger;
+  if(projected&&projected.observedThrough===census.observedThrough&&cs.length===expected&&ids.size===expected&&cs.every(c=>obj(c)&&typeof c.id==='string'&&ACCOUNT_IDS.includes(c.account)&&species(c.species)&&typeof c.evidence==='string'&&typeof c.canRecord==='boolean'&&typeof c.recorded==='boolean'&&typeof c.blockReason==='string'&&(!c.recorded||!c.canRecord))&&cs.filter(c=>c.recorded).length===rawLedger.recorded&&projected.totals.rosterTotal===census.totals.rosterTotal+rawLedger.eventHatches+(rawLedger.ordinaryHatches??0)-rawLedger.recorded)ledger=rawLedger as ReleaseLedger;
  }
  const stale=ledger?ledger.stale:revision===null||!review||Number(review.cloudBaseRevision)!==revision;
  return {census:ledger?.projectedCensus??census,observedCensus:census,review,dex,ledger,stale,staleReason:ledger?.staleReason??(stale?'盤點後有手動紀錄變更，或目前無法核對紀錄版本；以下仍為當次實測，不推算新的款式或個體狀態。':'')};

@@ -75,3 +75,24 @@ test('new full snapshot archives new release events without subtracting twice',(
  const next=structuredClone(d);const snap=structuredClone(n.state.current);snap.at='2026-12-09T00:00:00+08:00';snap.date='2026-12-09';next.snapshots.push(snap);next.lastAttempt={at:snap.at,status:'complete',detail:'New audit'};
  const state=project(next,n.events);assert.equal(state.ordinaryRelease,null);assert.equal(state.current.accounts.main.total,n.state.current.accounts.main.total);assert.equal(state.history[0].archived,true);
 });
+
+test('confirmed ordinary hatch and later gift update exact variant without adding duplicate release permission',()=>{
+ const d=fixture(),s=project(d,[]),raw=s.ordinaryRelease.projectedCensus.totals;
+ const n=transact(d,[],req(s,'tag-gold',{account:'main',kind:'seedIdentify',seedType:'gold',stage:'stored',seedDetail:{category:'roadside',series:'greenSticker',knownColor:0}}));
+ assert.equal(n.state.ordinaryRelease.stale,false);
+ const h=transact(d,n.events,req(n.state,'new-unadorned',{account:'main',kind:'hatch',seedType:'gold',color:0,source:'stored',currentEvent:false,seedId:n.events[0].id,decorResult:{status:'unadorned'}}));
+ assert.equal(h.state.ordinaryRelease.stale,false);
+ assert.equal(h.state.ordinaryRelease.projectedCensus.totals.rosterTotal,raw.rosterTotal+1);
+ assert.equal(h.state.ordinaryRelease.projectedCensus.totals.ordinaryDecorated,raw.ordinaryDecorated);
+ const g=transact(d,h.events,req(h.state,'new-decor',{account:'main',kind:'seedDecorated',seedId:n.events[0].id,category:'roadside',series:'greenSticker',confirmed:true}));
+ const totals=g.state.ordinaryRelease.projectedCensus.totals;
+ assert.equal(g.state.ordinaryRelease.stale,false);
+ assert.equal(totals.rosterTotal,raw.rosterTotal+1);
+ assert.equal(totals.ordinaryDecorated,raw.ordinaryDecorated+1);
+ assert.equal(totals.distinctHeldSum,raw.distinctHeldSum);
+ assert.equal(totals.duplicates,raw.duplicates+1);
+ assert.equal(totals.nonfavoriteCandidates,raw.nonfavoriteCandidates);
+ assert.equal(totals.protectedDuplicates,raw.protectedDuplicates+1);
+ const u=transact(d,g.events,req(g.state,'new-decor-undo',{account:'main',kind:'undo',targetId:g.events.at(-1).id}));
+ assert.deepEqual(u.state.ordinaryRelease.projectedCensus.totals,h.state.ordinaryRelease.projectedCensus.totals);
+});
