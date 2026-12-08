@@ -8,6 +8,7 @@ import {SpeciesIcon} from './visual-icons';
 import {readAudit} from './ordinary-audit-model';
 import {AuditOverview,ReleaseManagement} from './ordinary-audit';
 import {CatalogNeeds,DecorWorkspace,SeedInventory} from './catalog';
+import {ScanManager} from './scan-manager';
 import {DecorOverview} from './allocation';
 import {classify,ordinaryTargets,projectDecor,type DecorAccount,type DecorCandidate} from './allocation-model';
 import { ManualForm, RecordHistory, recordTime, type RecordAction, type SyncState } from './manual';
@@ -30,7 +31,7 @@ type Seedling = { stored: number[]; planted: number[]; gold: number; large: numb
 type Candidate = DecorCandidate & {name:string;series:string;hearts:string};
 type Account = DecorAccount & {seedling?:Seedling;eventEstimate?:number[];releaseCandidates?:Candidate[]};
 type Snapshot = {date:string;at?:string;level:string;note:string;accounts:Record<ID,Account>};
-type Data = {schemaVersion:number;capacity:number;seedCapacity:number;targets:number[];eventTarget:number;reserve:number;lastAttempt:{at:string;status:string;detail:string;ordinaryVariantCensus?:unknown;ordinaryReleaseReview?:unknown;roadsideAudit?:unknown};snapshots:Snapshot[]};
+type Data = {schemaVersion:number;capacity:number;seedCapacity:number;targets:number[];eventTarget:number;reserve:number;lastAttempt:{at:string;status:string;detail:string;ordinaryVariantCensus?:unknown;ordinaryReleaseReview?:unknown;roadsideAudit?:unknown};snapshots:Snapshot[];scanManager?:unknown};
 const sum = (n:number[]) => n.reduce((a,b)=>a+b,0);
 const formatTime = (s:string) => s.slice(0,10).replaceAll('-','/')+(s.length>10?' '+s.slice(11,16):'');
 const deficit = (target:number,count:number) => Math.max(0,target-count);
@@ -40,7 +41,7 @@ const EVENTS = ['一般款（含無飾品）','9 月中秋、香腸','10 月萬�
 function Dot({i}:{i:number}){return <span className="color-name"><SpeciesIcon speciesIndex={i}/>{COLORS[i].label}</span>}
 function Section({title,desc,children}:{title:string;desc?:string;children:React.ReactNode}){return <section className="panel"><div className="section-heading"><h2>{title}</h2>{desc&&<p>{desc}</p>}</div>{children}</section>}
 function App(){
- const [data,setData]=useState<Data|null>(null),[error,setError]=useState(''),[tab,setTab]=useState<'overview'|'decor'|'plan'|'release'|'history'>('overview'),[account,setAccount]=useState<ID>('main'),[date,setDate]=useState('latest');
+ const [data,setData]=useState<Data|null>(null),[error,setError]=useState(''),[tab,setTab]=useState<'overview'|'decor'|'plan'|'release'|'history'|'scan'>('overview'),[account,setAccount]=useState<ID>('main'),[date,setDate]=useState('latest');
  const [sync,setSync]=useState<SyncState<Data,Snapshot>|null>(null),[online,setOnline]=useState(false),[busy,setBusy]=useState(false),[feedback,setFeedback]=useState(''),[syncError,setSyncError]=useState('');
  const syncRef=useRef<SyncState<Data,Snapshot>|null>(null), busyRef=useRef(false),seq=useRef(0);
  function accept(s:SyncState<Data,Snapshot>){if(s.data.schemaVersion!==1||!s.current||!s.marks)throw new Error('同步資料格式不符');syncRef.current=s;setSync(s);setData(s.data);setOnline(true);setSyncError('');setError('');}
@@ -80,8 +81,8 @@ function App(){
  {error&&<div className="notice">更新失敗：{error}。目前保留上次讀取的資料。</div>}
  <div className={'record-sync '+(online?'is-online':'is-offline')} role="status"><span>{online?'● 手動紀錄已連線，跨裝置同步':'● '+(syncError||'正在連線…')}</span>{!old&&sync&&<span>盤點後有效操作 {sync.activeIds.length} 筆</span>}</div>
  {feedback&&<p className="notice" role="status">{feedback}</p>}
- <nav aria-label="管理頁面" className="tabs">{([['overview','庫存總覽'],['decor','飾品管理'],['plan','培養管理'],['release','放生管理'],['history','歷史紀錄']] as const).map(([id,label])=><button key={id} className={tab===id?'active':''} aria-pressed={tab===id} onClick={()=>{setTab(id);setFeedback('')}}>{label}{id==='release'&&<span className="tab-count">{audit?audit.census.totals.nonfavoriteCandidates:ACCOUNTS.reduce((n,x)=>n+(snap.accounts[x.id].releaseCandidates?.length??0)-(!old?(sync?.marks[x.id].length??0):0),0)}</span>}</button>)}</nav>
- <div className="toolbar"><div><h2>{tab==='overview'?'三帳號總覽':tab==='decor'?'逐款飾品管理':tab==='plan'?'培養計畫':tab==='release'?'放生候選與紀錄':'歷史盤點紀錄'}</h2><p>逐款收藏 · 友好度 · 活動與容量</p></div><label className="select-label">盤點日期 <select value={date} onChange={e=>{setDate(e.target.value);setFeedback('')}}><option value="latest">{formatTime(latest.at||latest.date)}（目前狀態）</option>{[...data.snapshots].reverse().map(s=><option key={s.at||s.date} value={s.at||s.date}>{formatTime(s.at||s.date)}（原始快照）</option>)}</select></label></div>
+ <nav aria-label="管理頁面" className="tabs">{([['overview','庫存總覽'],['decor','飾品管理'],['plan','培養管理'],['release','放生管理'],['history','歷史紀錄'],['scan','盤點管理']] as const).map(([id,label])=><button key={id} className={tab===id?'active':''} aria-pressed={tab===id} onClick={()=>{setTab(id);setFeedback('')}}>{label}{id==='release'&&<span className="tab-count">{audit?audit.census.totals.nonfavoriteCandidates:ACCOUNTS.reduce((n,x)=>n+(snap.accounts[x.id].releaseCandidates?.length??0)-(!old?(sync?.marks[x.id].length??0):0),0)}</span>}</button>)}</nav>
+ <div className="toolbar"><div><h2>{tab==='overview'?'三帳號總覽':tab==='decor'?'逐款飾品管理':tab==='plan'?'培養計畫':tab==='release'?'放生候選與紀錄':tab==='scan'?'盤點任務與差異核對':'歷史盤點紀錄'}</h2><p>逐款收藏 · 友好度 · 活動與容量</p></div><label className="select-label">盤點日期 <select value={date} onChange={e=>{setDate(e.target.value);setFeedback('')}}><option value="latest">{formatTime(latest.at||latest.date)}（目前狀態）</option>{[...data.snapshots].reverse().map(s=><option key={s.at||s.date} value={s.at||s.date}>{formatTime(s.at||s.date)}（原始快照）</option>)}</select></label></div>
  {old?<div className="notice">目前查看原始盤點快照，僅供查閱。</div>:<p className="footnote view-note">目前狀態＝最近盤點＋你已儲存的手動操作，尚未重新向遊戲核實。</p>}
  {tab==='overview'&&<>
  {audit&&<AuditOverview view={audit} capacity={data.capacity} projectedTotals={Object.fromEntries(ACCOUNTS.map(x=>[x.id,snap.accounts[x.id].total])) as Record<ID,number>} onDecor={id=>{setAccount(id);setTab('decor')}} onRelease={id=>{setAccount(id);setTab('release')}}/>}
@@ -117,6 +118,7 @@ function App(){
    <div className="undo-row"><button className="refresh" disabled={!editable||!lastUndo} onClick={undo}>復原此帳號最近一筆</button></div><p className="footnote">勾選後同步扣除該種類數量與總庫存；只修改手動紀錄，不直接操作遊戲。</p>
   </Section>
  </>}
+ {tab==='scan'&&<ScanManager manager={data.scanManager} revision={sync?.revision??null} lastSnapshotAt={latest.at||latest.date}/>}
  {tab==='history'&&<>
   <Section title="手動操作紀錄" desc="每筆操作保留時間、帳號與內容。新盤點以遊戲實際庫存為準，舊快照的手動紀錄保留，但不重複計算。"><RecordHistory entries={sync?.history??[]}/>{!online&&<p className="footnote">同步服務離線，紀錄可能不完整。</p>}</Section>
   <Section title="庫存趨勢" desc="每次盤點保留獨立快照；未完成的盤點不覆蓋前次紀錄。"><div className="table-wrap"><table><thead><tr><th>日期</th>{ACCOUNTS.map(x=><th key={x.id}>{x.name}</th>)}<th>總計</th></tr></thead><tbody>{[...data.snapshots].reverse().map(s=><tr key={s.at||s.date}><td><button className="date-link" onClick={()=>{setDate(s.at||s.date);setTab('overview')}}>{formatTime(s.at||s.date)}</button></td>{ACCOUNTS.map(x=><td key={x.id}>{s.accounts[x.id].total}</td>)}<td>{sum(ACCOUNTS.map(x=>s.accounts[x.id].total))}</td></tr>)}</tbody></table></div></Section>
