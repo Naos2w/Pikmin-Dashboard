@@ -12,6 +12,26 @@ function reportOf(x:unknown):Report|null{
  if(!IDS.every(id=>{const a=r.accounts?.[id];return a&&num(a.expectedPages)&&num(a.capturedPages)&&a.expectedPages===a.capturedPages&&num(a.reviewedRoster)&&num(a.baselineRoster)&&num(a.reviewedOrdinary)&&num(a.diagnostics?.review)&&Number.isInteger(a.rosterDelta)}))return null;
  return r as Report;
 }
+type Metric={labeled:number;predicted:number;correct:number;accuracyOnPredicted:number|null;coverage:number|null};
+function RecognitionReview({manager,archiveId}:{manager:unknown;archiveId:string|undefined}){
+ const wrapper=(manager as any)?.recognition,s=wrapper?.summary;
+ if(!archiveId||wrapper?.archiveId!==archiveId||s?.schema!=='recognition-summary-v1'||s.automaticInventory!==false||s.scope!=='visual_suggestions_only')return null;
+ const c=s.counts;
+ const metrics=[['located','個體定位'],['heartCount','可見愛心數'],['goldVisible','可見金心'],['favorite','最愛正向辨識'],['species','種類'],['category','飾品來源'],['roadsideVariant','路邊四款參考匹配']] as const;
+ const valid=(m:Metric)=>m&&num(m.labeled)&&num(m.predicted)&&num(m.correct)&&m.correct<=m.predicted&&m.predicted<=m.labeled;
+ if(!c||!['pages','cellObservations','clipped','speciesHints','categoryHints','variantHints','favoritePositiveHints','adjacentPairs','overlapSuggested'].every(k=>num(c[k]))||!metrics.every(([k])=>valid(s.benchmark?.[k])))return null;
+ const pct=(n:number,d:number)=>d?((100*n/d).toFixed(1)+'%'):'—';
+ return <section className="panel audit-panel scan-panel">
+ <div className="audit-heading"><div><h2>離線影像辨識與複核</h2><p>歷史截圖 · {fmt(s.createdAt)} · 僅供複核，不會套用庫存</p></div></div>
+ <div className="audit-metrics">{[{n:'切割出的畫面',v:c.cellObservations},{n:'種類提示',v:c.speciesHints},{n:'來源分類提示',v:c.categoryHints},{n:'精確款式參考提示',v:c.variantHints}].map(x=><div className="audit-metric" key={x.n}><span>{x.n}</span><strong>{x.v}</strong></div>)}</div>
+ <div className="scan-diagnostics"><span>截圖 <b>{c.pages}</b> 張</span><span>遮擋／裁切 <b>{c.clipped}</b></span><span>最愛正向提示 <b>{c.favoritePositiveHints}</b></span><span>跨頁重疊線索 <b>{c.overlapSuggested}/{c.adjacentPairs}</b></span></div>
+ <p className="audit-info">畫面數包含同一個體跨頁出現，不是庫存數。所有精確款式、唯一個體身分及未確認的最愛標記仍需人工核對。</p>
+ <div className="audit-subheading"><h3>獨立帳號抽樣測試</h3><p>主帳號校準、C1/C2 評估。每列同時顯示有作答的正確率與樣本涵蓋率；未作答不是正確。</p></div>
+ <div className="table-wrap"><table className="scan-table"><thead><tr><th>項目</th><th>正確／作答</th><th>正確率</th><th>作答／標註</th><th>涵蓋率</th></tr></thead><tbody>{metrics.map(([k,name])=>{const m=s.benchmark[k] as Metric;return <tr key={k}><td>{name}</td><td>{m.correct}/{m.predicted}</td><td>{pct(m.correct,m.predicted)}</td><td>{m.predicted}/{m.labeled}</td><td>{pct(m.predicted,m.labeled)}</td></tr>})}</tbody></table></div>
+ <p className="footnote">樣本不是全庫存代表性抽樣；愛心數以可見愛心為準，低友好度與灰心仍需補測。路邊參考匹配尚不足以區分全部普通及稀有造型。</p>
+ </section>;
+}
+
 export function ScanManager({manager,revision,lastSnapshotAt}:{manager:unknown;revision:number|null;lastSnapshotAt:string}){
  const r=reportOf(manager);const lease=(manager as any)?.lease;
  const active=lease&&['PC1','PC2'].includes(lease.host)&&Number.isFinite(Date.parse(lease.expiresAt))&&Date.parse(lease.expiresAt)>Date.now();
@@ -32,5 +52,6 @@ export function ScanManager({manager,revision,lastSnapshotAt}:{manager:unknown;r
   <p className="footnote">影像結果僅用於安排複核，不會自動刪除任何截圖或判定個體重複。個體身分、友好度及花苗需實機或人工證據確認。</p>
   </>}
  </section>
+ <RecognitionReview manager={manager} archiveId={r?.id}/>
  </>
 }

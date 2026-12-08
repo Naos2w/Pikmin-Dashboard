@@ -1,6 +1,7 @@
 import {createHash,timingSafeEqual} from 'node:crypto';
 import {project} from './records.mjs';
 import {assertArchivedReport,reportHash,MODES} from './scan-core.mjs';
+import {validateRecognitionSummary} from './recognition-summary.mjs';
 const fail=(m,status=409)=>{throw Object.assign(new Error(m),{status})};
 const check=(ok,m,status)=>{if(!ok)fail(m,status)};
 const tokenHash=t=>createHash('sha256').update(t).digest('hex');
@@ -24,6 +25,14 @@ export function scanTransition(data,events,body,now=new Date().toISOString()){
   if(old?.report?.id===r.id){check(old.hash===hash,'Report ID conflicts');return {data,manager,changed:false};}
   if(old?.report?.finishedAt)check(Date.parse(r.finishedAt)>=Date.parse(old.report.finishedAt),'Older validation cannot replace newer validation');
   manager.offlineValidation={report:structuredClone(r),hash,publishedAt:now};
+ }else if(body.kind==='publishRecognition'){
+  const archive=manager.offlineValidation?.report;
+  check(archive?.id===body.archiveId,'Recognition archive changed');
+  const summary=validateRecognitionSummary(body.summary,archive);
+  const hash=reportHash(summary),old=manager.recognition;
+  if(old?.archiveId===archive.id&&old.hash===hash)return {data,manager,changed:false};
+  if(old?.archiveId===archive.id)check(Date.parse(summary.createdAt)>=Date.parse(old.summary.createdAt),'Older benchmark cannot replace newer benchmark');
+  manager.recognition={archiveId:archive.id,summary,hash,publishedAt:now};
  }else if(body.kind==='claim'){
   check(validId(body.jobId)&&hostOk(body.host)&&MODES.includes(body.mode)&&validToken(body.token),'Invalid lease request',400);
   check(body.consent===true,'POCO connection requires explicit session approval',403);

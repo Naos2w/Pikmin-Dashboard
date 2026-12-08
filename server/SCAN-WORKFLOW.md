@@ -25,6 +25,15 @@ After the user approves the specific session, a separate operator must create a 
 
 The prototype `node scripts/scan-capture.mjs PRIVATE_CAPTURE_REQUEST.json` requires the approved manifest, cloud configuration, consent=true, host, jobId, token, account, endpoint, adb executable and jobFolder. It takes a single screenshot only if the expected package is foreground, the lease is valid, and the checkpoint is unchanged. Manually navigate to the correct next page. This adapter is not yet tested on POCO. Release the lease via a private request with kind=release, host, jobId, token.
 
+## Phase 04.3 — private feature review
+Requires Python with Pillow. Uses archived five-column 1280x2772 roster screenshots only.
+- `python scripts/recognize-roster.py SOURCE PRIVATE_OUTPUT` detects heart rows and visible filled heart slots, exports screenshot-coordinate cells, conservative species/star hints and adjacent row overlap suggestions. The review directory contains contact sheets. No OCR or unique individual merging.
+- Create a private annotations JSON with schema roster-review-annotations-v1. calibration and variantCalibration use main account only; benchmark and variantBenchmark use C1/C2 only. Each row has account, page, heartY, col, and relevant manually observed labels. Null is unobservable. Variant labels are ordinary roadside only.
+- `python scripts/recognition-benchmark.py SOURCE PRIVATE_OUTPUT/features.json PRIVATE_ANNOTATIONS.json PRIVATE_OUTPUT` verifies source hashes, compares category icons and roadside references, produces recognition-benchmark.json, summary.json, and review-queue.csv with empty verified fields. Do not use screenshot locations as persistent game IDs.
+- `python scripts/test-recognize-roster.py` runs synthetic layout/heart-count checks. Actual benchmark coverage and accuracy on emitted predictions are separate metrics, not global accuracy. The original 58-cell set mostly consists of four-heart individuals; zero-fill, partial overlays, rare variants, full roster recall and false positives need broader validation.
+- Publish only the whitelisted aggregate summary via kind=publishRecognition, archiveId and summary, using the existing scan-cloud dry-run and explicit apply flow. Individual crops, names, evidence paths, annotations, and CSV remain private.
+- Roadside reference suggestions have incomplete class coverage, no rare coin validation, and are not accepted as exact inventory or release identities.
+
 ## Known gaps
 - Automatic screen navigation, layout/individual detection, exact decor/friendship/favorite recognition, and seed recognition are not implemented to a production-ready level.
 - The image diagnostics are intentionally conservative; low-confidence pairs require visual review. No image is dropped.
