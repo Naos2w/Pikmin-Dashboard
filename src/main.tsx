@@ -2,6 +2,9 @@ import React, { useEffect, useState, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import './style.css';
 import './manual.css';
+import './theme.css';
+import {ThemeProvider,ThemeControl} from './theme';
+import {SpeciesIcon} from './visual-icons';
 import {readAudit} from './ordinary-audit-model';
 import {AuditOverview,ReleaseManagement} from './ordinary-audit';
 import {CatalogNeeds,DecorWorkspace,SeedInventory} from './catalog';
@@ -34,7 +37,7 @@ const deficit = (target:number,count:number) => Math.max(0,target-count);
 const validCounts = (a:Account) => !!a.counts && a.counts.length===8 && a.counts.every(x=>Number.isInteger(x)&&x>=0) && sum(a.counts)===a.total;
 const validSeeds = (s:Seedling) => s.stored.length===8&&s.planted.length===8&&[...s.stored,...s.planted,s.gold,s.large].every(x=>Number.isInteger(x)&&x>=0);
 const EVENTS = ['一般款（含無飾品）','9 月中秋、香腸','10 月萬聖節','11 月週年紀念','五週年零食','其他特殊飾品'];
-function Dot({i}:{i:number}){return <span className="color-name"><span className="dot" style={{background:COLORS[i].color}}/>{COLORS[i].label}</span>}
+function Dot({i}:{i:number}){return <span className="color-name"><SpeciesIcon speciesIndex={i}/>{COLORS[i].label}</span>}
 function Section({title,desc,children}:{title:string;desc?:string;children:React.ReactNode}){return <section className="panel"><div className="section-heading"><h2>{title}</h2>{desc&&<p>{desc}</p>}</div>{children}</section>}
 function App(){
  const [data,setData]=useState<Data|null>(null),[error,setError]=useState(''),[tab,setTab]=useState<'overview'|'decor'|'plan'|'release'|'history'>('overview'),[account,setAccount]=useState<ID>('main'),[date,setDate]=useState('latest');
@@ -58,7 +61,7 @@ function App(){
   catch(e){if(ticket===seq.current)setError(String(e));}
  }
  useEffect(()=>{void load();const timer=setInterval(()=>{if(document.visibilityState==='visible')void load();},cloudBuild?30000:5000);const visible=()=>{if(document.visibilityState==='visible')void load()};document.addEventListener('visibilitychange',visible);return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',visible)}},[]);
- if(!data)return <main className="shell"><header><div className="brand"><span className="sprout">✳</span><div><h1>Pikmin Dashboard</h1><p>私人皮克敏管理</p></div></div></header><div className="panel">{error?'無法載入紀錄：'+error:'正在讀取紀錄…'} {error&&<button onClick={()=>void load(true)}>重新整理</button>}</div></main>;
+ if(!data)return <main className="shell"><header><div className="brand"><span className="sprout">✳</span><div><h1>Pikmin Dashboard</h1><p>私人皮克敏管理</p></div></div><ThemeControl/></header><div className="panel">{error?'無法載入紀錄：'+error:'正在讀取紀錄…'} {error&&<button onClick={()=>void load(true)}>重新整理</button>}</div></main>;
  const latest=data.snapshots.at(-1)!;const base=date==='latest'?latest:(data.snapshots.find(s=>(s.at||s.date)===date)||latest);const old=date!=='latest';
  const live=!old&&sync?sync.current:base;const snap=!old&&sync?{...live,accounts:Object.fromEntries(ACCOUNTS.map(x=>[x.id,projectDecor(live.accounts[x.id],sync.marks[x.id])])) as Record<ID,Account>}:live;const a=snap.accounts[account];const decor=classify(a);const prev=data.snapshots[data.snapshots.indexOf(base)-1];
  const audit=!old?readAudit(data.lastAttempt,sync?.revision??null,latest.at||latest.date,sync?.ordinaryRelease):null;
@@ -72,7 +75,7 @@ function App(){
  const needs=detail?data.targets.map((t,i)=>Math.max(deficit(t,a.counts![i]-(a.currentEventMinimum?.[i]??0)),decor.ordinary?deficit(ordinaryTargets.transition[i],decor.ordinary[i]):0)):null;
  const missing=needs&&seedlings?needs.map((n,i)=>Math.max(0,n-seedlings.stored[i]-seedlings.planted[i])):null;
  return <main className="shell">
- <header><div className="brand"><span className="sprout" aria-hidden="true">✳</span><div><h1>Pikmin Dashboard</h1><p>三個帳號 · 庫存、花苗與培養</p></div></div><button className="refresh" onClick={()=>void load(true)}>↻ 更新資料</button></header>
+ <header><div className="brand"><span className="sprout" aria-hidden="true">✳</span><div><h1>Pikmin Dashboard</h1><p>三個帳號 · 庫存、花苗與培養</p></div></div><div className="header-actions"><ThemeControl/><button className="refresh" onClick={()=>void load(true)}>↻ 更新資料</button></div></header>
  <div className="status"><span className="status-dot"/><div><strong>最近一次完整盤點 {formatTime(latest.at||latest.date)}</strong><p>{formatTime(data.lastAttempt.at)} · {data.lastAttempt.detail}</p></div></div>
  {error&&<div className="notice">更新失敗：{error}。目前保留上次讀取的資料。</div>}
  <div className={'record-sync '+(online?'is-online':'is-offline')} role="status"><span>{online?'● 手動紀錄已連線，跨裝置同步':'● '+(syncError||'正在連線…')}</span>{!old&&sync&&<span>盤點後有效操作 {sync.activeIds.length} 筆</span>}</div>
@@ -122,4 +125,4 @@ function App(){
  <footer>{cloudBuild?'私人雲端網站 · Neon 歷史快照與手動紀錄':'私人 Tailscale 網站 · JSON 歷史快照與手動紀錄'} · 不控制遊戲。</footer>
  </main>
 }
-createRoot(document.getElementById('root')!).render(cloudBuild?<CloudGate><App/></CloudGate>:<App/>);
+createRoot(document.getElementById('root')!).render(<ThemeProvider>{cloudBuild?<CloudGate><App/></CloudGate>:<App/>}</ThemeProvider>);
