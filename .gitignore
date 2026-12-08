@@ -10,3 +10,6 @@ public/data/snapshots.json
 backups/
 .playwright-mcp/
 dist-cloud/
+
+__pycache__/
+*.pyc
