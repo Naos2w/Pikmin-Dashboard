@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {isCatalogVariant} from '../src/decor-catalog.mjs';
 const accounts=['main','c1','c2'];
 const species=['red','yellow','blue','purple','white','winged','rock','ice'];
 const colorNames=['紅色','黃色','藍色','紫色','白色','羽翅','岩石','冰凍'];
@@ -62,18 +63,43 @@ export function ordinaryReleaseState(d,events,current,baseKey){
  if(accounts.some(id=>candidates.filter(c=>c.account===id).length!==review.accounts[id].stageOneCount))return null;
  const next=structuredClone(census),after=events.slice(rev),byEvent=new Map(events.map(e=>[e.id,e]));
  const undone=new Set(after.filter(e=>e.kind==='undo').map(e=>e.targetId));
- let stale=false,eventHatches=0;
+ let stale=false,eventHatches=0,ordinaryHatches=0,decorAcquisitions=0;
+ const knownHatches=new Set();
+ function addDecor(a,e){
+  const d=e.decorResult;
+  if(!isInt(e.color)||e.color>=8||!isCatalogVariant(d?.category,d?.series,e.color))return false;
+  const sp=species[e.color];
+  // An old unresolved variant can overlap with a newly identified variant; do not invent distinct counts.
+  if(a.variants.some(v=>v.category===d.category&&v.species===sp&&v.count>0&&v.series==='observedDesign'))return false;
+  let v=a.variants.find(v=>v.category===d.category&&v.series===d.series&&v.species===sp);
+  if(!v){v={category:d.category,series:d.series,species:sp,count:0,extra:0,nonfavoriteExtra:0,protectedOrFavorite:0,evidenceType:'manual-confirmed-result'};a.variants.push(v);}
+  v.count++;v.extra=Math.max(0,v.count-1);
+  // Newly observed individuals are not pre-authorized release candidates.
+  if(isInt(v.protectedOrFavorite))v.protectedOrFavorite++;
+  return true;
+ }
  const afterIds=new Set(after.map(e=>e.id));
  for(const e of after){
   if(e.baseKey!==baseKey){stale=true;continue;}
-  if(e.kind==='collect'||e.kind==='plant')continue;
+  if(e.kind==='collect'||e.kind==='plant'||e.kind==='seedIdentify')continue;
   if(e.kind==='undo'){
    const target=byEvent.get(e.targetId);
-   if(!target||(!afterIds.has(target.id)&&!['collect','plant'].includes(target.kind)))stale=true;
+   if(!target||(!afterIds.has(target.id)&&!['collect','plant','seedIdentify'].includes(target.kind)))stale=true;
    continue;
   }
   if(undone.has(e.id))continue;
   if(e.kind==='hatch'&&e.currentEvent===true&&accounts.includes(e.account)){next.accounts[e.account].rosterTotal++;eventHatches++;continue;}
+  if(e.kind==='hatch'&&accounts.includes(e.account)&&['unadorned','decorated'].includes(e.decorResult?.status)){
+   const a=next.accounts[e.account];a.rosterTotal++;ordinaryHatches++;
+   if(e.decorResult.status==='unadorned')knownHatches.add(e.id);
+   else if(!addDecor(a,e))stale=true;
+   continue;
+  }
+  if(e.kind==='seedDecorated'&&accounts.includes(e.account)){
+   const a=next.accounts[e.account];
+   if(!knownHatches.has(e.hatchRecordId)||!addDecor(a,e)){stale=true;continue;}
+   knownHatches.delete(e.hatchRecordId);decorAcquisitions++;continue;
+  }
   if(e.kind!=='ordinaryRelease'||e.auditId!==auditId){stale=true;continue;}
   const c=candidates.find(c=>c.id===e.candidateId&&c.account===e.account);
   if(!c||!c.eligible||c.recorded||c.color!==e.color||c.category!==e.category||c.series!==e.series){stale=true;continue;}
@@ -90,7 +116,7 @@ export function ordinaryReleaseState(d,events,current,baseKey){
   c.canRecord=!stale&&c.eligible&&!c.recorded&&v.count>Math.max(1,v.protectedOrFavorite??0)&&v.nonfavoriteExtra>0&&isInt(currentColor)&&isInt(d.targets?.[c.color])&&currentColor>d.targets[c.color];
   c.blockReason=c.recorded?'已登記':stale?'盤點後庫存有其他變動，請重新核對':!c.eligible?'個體或保留者狀態待確認':!c.canRecord?'保留唯一款、最愛及八色數量目標':'';
  }
- return {auditId,baseRevision:rev,observedThrough:census.observedThrough,verifiedThrough:live.observedThrough,stale,staleReason:stale?'逐款盤點後有未對應的庫存變動；保留已登記紀錄，暫停新增放生登記。':'',candidates,projectedCensus:next,eventHatches,recorded:candidates.filter(c=>c.recorded).length};
+ return {auditId,baseRevision:rev,observedThrough:census.observedThrough,verifiedThrough:live.observedThrough,stale,staleReason:stale?'逐款盤點後有未對應的庫存變動；保留已登記紀錄，暫停新增放生登記。':'',candidates,projectedCensus:next,eventHatches,ordinaryHatches,decorAcquisitions,recorded:candidates.filter(c=>c.recorded).length};
 }
 export function normalizeOrdinaryRelease(x,state){
  const v=state.ordinaryRelease;

@@ -5,14 +5,14 @@ const fmt=(s:string)=>new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',ye
 function SpeciesDot({species}:{species:Species}){return <span className="audit-species"><i style={{background:SPECIES_COLOR[species]}}/>{SPECIES_LABEL[species]}</span>}
 function Metric({label,n,sub}:{label:string;n:number|string;sub?:string}){return <div className="audit-metric"><span>{label}</span><strong>{n}</strong>{sub&&<small>{sub}</small>}</div>}
 export function AuditSource({view}:{view:AuditView}){
- return <div className="audit-source"><span>實測飾品盤點</span><strong>{fmt(view.census.observedThrough)}</strong><span>{view.stale?'需重新核對':'已同步盤點'}</span>{view.stale&&<p>{view.staleReason}</p>}<p>{view.ledger&&(view.ledger.recorded||view.ledger.eventHatches)?`以手機實測為基準，已套用 ${view.ledger.recorded} 筆放生及 ${view.ledger.eventHatches} 筆當期活動孵化登記；不代表即時遊戲狀態。`:'這是手機盤點時的實際持有量；不代表此刻即時遊戲狀態。'}</p></div>;
+ return <div className="audit-source"><span>實測飾品盤點</span><strong>{fmt(view.census.observedThrough)}</strong><span>{view.stale?'需重新核對':'已同步盤點'}</span>{view.stale&&<p>{view.staleReason}</p>}<p>{view.ledger&&(view.ledger.recorded||view.ledger.eventHatches||view.ledger.ordinaryHatches||view.ledger.decorAcquisitions)?`以手機實測為基準，已套用 ${view.ledger.recorded} 筆放生、${view.ledger.eventHatches} 筆當期活動孵化、${view.ledger.ordinaryHatches??0} 筆普通孵化及 ${view.ledger.decorAcquisitions??0} 筆後續飾品取得登記；不代表即時遊戲狀態。`:'這是手機盤點時的實際持有量；不代表此刻即時遊戲狀態。'}</p></div>;
 }
 export function AuditOverview({view,capacity,onDecor,onRelease,projectedTotals}:{view:AuditView;capacity:number;onDecor:(id:AuditAccountId)=>void;onRelease:(id:AuditAccountId)=>void;projectedTotals?:Record<AuditAccountId,number>}){
  const t=view.census.totals;
  return <section className="panel audit-panel">
   <div className="audit-heading"><div><h2>飾品收藏總覽</h2><p>普通飾品：同色、同款保留一隻；最愛與唯一款獨立保護。</p></div><span className="audit-muted">最近一次逐款盤點</span></div>
   <AuditSource view={view}/>
-  <div className="audit-metrics"><Metric label={view.ledger&&(view.ledger.recorded||view.ledger.eventHatches)?"盤點＋後續登記":"實際盤點庫存"} n={t.rosterTotal} sub={view.ledger&&(view.ledger.recorded||view.ledger.eventHatches)?"原始實測 "+view.observedCensus.totals.rosterTotal+" 隻":undefined}/><Metric label="普通飾品" n={t.ordinaryDecorated}/><Metric label="各帳號不同款式合計" n={t.distinctHeldSum}/><Metric label="重複個體" n={t.duplicates}/></div>
+  <div className="audit-metrics"><Metric label={view.ledger&&(view.ledger.recorded||view.ledger.eventHatches||view.ledger.ordinaryHatches||view.ledger.decorAcquisitions)?"盤點＋後續登記":"實際盤點庫存"} n={t.rosterTotal} sub={view.ledger&&(view.ledger.recorded||view.ledger.eventHatches||view.ledger.ordinaryHatches||view.ledger.decorAcquisitions)?"原始實測 "+view.observedCensus.totals.rosterTotal+" 隻":undefined}/><Metric label="普通飾品" n={t.ordinaryDecorated}/><Metric label="各帳號不同款式合計" n={t.distinctHeldSum}/><Metric label="重複個體" n={t.duplicates}/></div>
   <div className="audit-account-grid">{ACCOUNT_IDS.map(id=>{const a=view.census.accounts[id];const actual=a.rosterTotal;return <article className="audit-account" key={id}>
    <div className="audit-account-head"><strong>{ACCOUNT_LABEL[id]}</strong><span>剩餘 {capacity-actual} 格</span></div>
    <div className="audit-big">{actual}<small> / {capacity}</small></div>

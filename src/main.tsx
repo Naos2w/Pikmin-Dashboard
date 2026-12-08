@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client';
 import './style.css';
 import './manual.css';
 import {readAudit} from './ordinary-audit-model';
-import {AuditOverview,DecorManagement,MissingDecorPanel,ReleaseManagement} from './ordinary-audit';
+import {AuditOverview,ReleaseManagement} from './ordinary-audit';
+import {CatalogNeeds,DecorWorkspace,SeedInventory} from './catalog';
 import {DecorOverview} from './allocation';
 import {classify,ordinaryTargets,projectDecor,type DecorAccount,type DecorCandidate} from './allocation-model';
 import { ManualForm, RecordHistory, recordTime, type RecordAction, type SyncState } from './manual';
@@ -67,6 +68,7 @@ function App(){
  const releaseUndo=lastUndo&&sync?.history.some(e=>e.id===lastUndo&&e.kind==='ordinaryRelease'&&!e.undone&&!e.archived)?lastUndo:null;
  const accountSwitch=<div className="account-switch" aria-label="選擇帳號">{ACCOUNTS.map(x=><button className={account===x.id?'active':''} key={x.id} aria-pressed={account===x.id} onClick={()=>{setAccount(x.id);setFeedback('')}}>{x.name}</button>)}</div>;
  const detail=validCounts(a), seedlings=a.seedling&&validSeeds(a.seedling)?a.seedling:undefined;
+ const seedItems=!old?(sync?.seedDetails?.[account]??[]):[];
  const needs=detail?data.targets.map((t,i)=>Math.max(deficit(t,a.counts![i]-(a.currentEventMinimum?.[i]??0)),decor.ordinary?deficit(ordinaryTargets.transition[i],decor.ordinary[i]):0)):null;
  const missing=needs&&seedlings?needs.map((n,i)=>Math.max(0,n-seedlings.stored[i]-seedlings.planted[i])):null;
  return <main className="shell">
@@ -86,13 +88,14 @@ function App(){
   <Section title="八色庫存比較" desc="以下為所有已孵化個體（含活動款），不是已完成的常駐滿金心數量。"><div className="table-wrap"><table><thead><tr><th>種類</th><th>常駐目標</th>{ACCOUNTS.map(x=><th key={x.id}>{x.name}</th>)}</tr></thead><tbody>{COLORS.map((c,i)=><tr key={c.label}><td><Dot i={i}/></td><td>{data.targets[i]}</td>{ACCOUNTS.map(x=>{const k=snap.accounts[x.id];const n=validCounts(k)?k.counts![i]:null;const d=n===null?null:n-data.targets[i];return <td key={x.id}><span className="number">{n??'—'}</span>{d!==null&&<span className={'diff '+(d<0?'negative':d>0?'surplus':'neutral')}>{d>0?'+'+d:d===0?'達標':d}</span>}</td>})}</tr>)}</tbody><tfoot><tr><td>總計</td><td>{sum(data.targets)}</td>{ACCOUNTS.map(x=><td key={x.id}>{snap.accounts[x.id].total}</td>)}</tr></tfoot></table></div><p className="footnote">{snap.note}</p></Section>
 
  </>}
- {tab==='decor'&&<>{accountSwitch}{audit?<DecorManagement key={account} view={audit} account={account}/>:<Section title="逐款盤點" desc="逐款飾品管理只顯示與目前最新快照相符的補充盤點。"><p className="notice">{old?'這份歷史快照沒有逐款盤點資料，請切換回目前狀態。':'尚無有效的逐款盤點，請先完成手機盤點與同步。'}</p></Section>}</>}
+ {tab==='decor'&&<>{accountSwitch}<DecorWorkspace key={account+'|'+date} view={audit} account={account}/></>}
  {tab==='plan'&&<>
   {accountSwitch}
-  {audit&&<MissingDecorPanel view={audit} account={account} compact onOpen={()=>setTab('decor')}/>}
+  <CatalogNeeds view={audit} account={account} onOpen={()=>setTab('decor')}/>
   {audit&&<p className="footnote view-note">下方為原有八色與花苗手動紀錄，與精確款式收集需求分開。</p>}
   <div className="plan-grid"><div className="metric"><span>現有庫存</span><strong>{a.total}<small>/{data.capacity}</small></strong></div><div className="metric"><span>尚須孵化（最低）</span><strong>{needs?sum(needs):'—'}<small> 隻</small></strong></div><div className="metric"><span>需再取得（最低）</span><strong>{missing?sum(missing):'—'}<small> 株</small></strong></div></div>
-  <Section title="記錄培養進度" desc="在遊戲完成取得、種植或拔起後，再登記一株。這裡只更新管理網站，不會操作遊戲。"><ManualForm key={account} account={account} seeds={seedlings} total={a.total} capacity={data.capacity} seedCapacity={data.seedCapacity} disabled={!editable} onRecord={action=>void submit(action)}/><div className="undo-row"><button className="refresh" disabled={!editable||!lastUndo} onClick={undo}>復原此帳號最近一筆</button></div></Section>
+  <Section title="記錄培養進度" desc="在遊戲完成取得、種植或拔起後，再登記一株。這裡只更新管理網站，不會操作遊戲。"><ManualForm key={account+'|'+date} account={account} items={seedItems} seeds={seedlings} total={a.total} capacity={data.capacity} seedCapacity={data.seedCapacity} disabled={!editable} onRecord={action=>void submit(action)}/><div className="undo-row"><button className="refresh" disabled={!editable||!lastUndo} onClick={undo}>復原此帳號最近一筆</button></div></Section>
+  <SeedInventory key={account+'|'+date} view={audit} account={account} seeds={seedlings} items={seedItems} editable={editable} onRecord={action=>void submit(action)}/>
   <Section title="花苗與培養缺額" desc={decor.exact?"一般款過渡期缺額與常駐同色缺額取較大值，不重複計算。已取得＝未種植；未知顏色花苗不扣入缺額。":"常駐基本數量缺額下限；一般款分類待核對。已取得＝未種植；未知顏色花苗不扣入缺額。"}>
   {!needs||!seedlings?<p className="notice">這一天沒有完整花苗與種類資料，不能計算缺額。</p>:<><div className="table-wrap"><table className="seed-table"><thead><tr><th>種類</th><th>尚須</th><th>已取得</th><th>已種植</th><th>扣掉已種植</th><th>需再取得</th></tr></thead><tbody>{COLORS.map((c,i)=><tr key={c.label}><td><Dot i={i}/></td><td>{needs[i]}</td><td>{seedlings.stored[i]}</td><td>{seedlings.planted[i]}</td><td>{Math.max(0,needs[i]-seedlings.planted[i])}</td><td className={missing![i]>0?'negative':''}>{missing![i]}</td></tr>)}</tbody><tfoot><tr><td>合計</td><td>{sum(needs)}</td><td>{sum(seedlings.stored)}</td><td>{sum(seedlings.planted)}</td><td>{sum(needs.map((v,i)=>Math.max(0,v-seedlings.planted[i])))}</td><td>{sum(missing!)}</td></tr></tfoot></table></div><div className="seed-extra"><span>金色花苗（未種） <b>{seedlings.gold}</b></span>{seedlings.plantedGold!==undefined&&<span>金色已種 <b>{seedlings.plantedGold}</b></span>}<span>大花苗（未種） <b>{seedlings.large}</b></span>{seedlings.plantedLarge!==undefined&&<span>大花苗已種 <b>{seedlings.plantedLarge}</b></span>}<span>未種植容量 <b>{sum(seedlings.stored)+seedlings.gold+seedlings.large}/{data.seedCapacity}</b></span></div><p className="footnote">{decor.exact?'已依一般款過渡目標與常駐同色目標計算，不等於精確飾品缺款。':a.currentEventMinimum?'最低缺額已扣除可辨識的當期活動款，完整活動分類仍待核實；實際常駐缺額可能增加。':'最低缺額以全色總數估算；當期活動若獨立保留，實際常駐缺額可能增加。'}已種植的超額花苗孵化仍須預留空間。</p></>}
   </Section>
