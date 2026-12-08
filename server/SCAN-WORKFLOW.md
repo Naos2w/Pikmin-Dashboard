@@ -49,6 +49,13 @@ Requires Python with Pillow. Uses archived five-column 1280x2772 roster screensh
 - The evaluation separately compares the new low-heart/white-species sample and frozen prior species sample. These hand-selected small samples are not population accuracy.
 - Publish only aggregate reports through kind=publishOrdinaryReference, archiveId, summary. The previous evidence digest and refinement hash must match. Private screenshots, annotations, and review CSV are never committed or published.
 
+## Phase 04.3 — archived dex detail and species-filter evidence
+- Run `python scripts/evaluate-dex-filter-evidence.py SOURCE PRIVATE_DEX_ANNOTATIONS.json PRIVATE_V5`. The dex-filter-annotations-v1 manifest specifies local PNG names, manually calibrated title/divider template coordinates and per-screen expected state, category, selected species and visible name-card count.
+- The detail corpus is distinct from the general roster image corpus. Exclude the exact template calibration frames from reported validation metrics. Keep local hashes and screen-level results private; publish aggregate diagnostics only through kind=publishDexFilterEvidence, archiveId, summary.
+- Recognize the owned-list divider before counting visible name cards. A header-only or missing owned-list section is unknown, never a zero-inventory claim. A visible color swatch requires a selected-state shadow and faded alternative chips; a clipped ice swatch remains unknown.
+- Model color is only a visibility hint, not confirmation that a decoration is worn. Loading and obscured models remain unverified. The category or a single species filter cannot assign an exact series or rare status; the output must not populate inventory or release decisions.
+- Live navigation, multi-page filtered completeness and linking to persistent individual identities require further verification and explicit permission before accessing POCO.
+
 ## Known gaps
 - Automatic screen navigation, layout/individual detection, exact decor/friendship/favorite recognition, and seed recognition are not implemented to a production-ready level.
 - The image diagnostics are intentionally conservative; low-confidence pairs require visual review. No image is dropped.
