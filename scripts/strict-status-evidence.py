@@ -56,14 +56,13 @@ def slot(im,x,y,templates):
     x,y=round(x),round(y)
     # Check independent global shift in the group, not each slot separately.
     z=im.crop((x-11,y-11,x+11,y+11)).convert('RGB')
-    m=heart_mask(z)
+    pixels=[r.pixel_kind(px) for px in z.getdata()]
+    # The same classified pixels drive both the silhouette and fill counts.
+    m=Image.new('1',z.size);m.putdata([255 if k is not None else 0 for k in pixels])
     if not valid_silhouette(m,60,220):return None
     shape=max((iou(m,t) for t in templates),default=0.)
     if shape<.78:return None
-    kinds={'red':0,'gold':0,'gray':0}
-    for px in z.getdata():
-        k=r.pixel_kind(px)
-        if k:kinds[k]+=1
+    kinds={k:pixels.count(k) for k in ('red','gold','gray')}
     n=sum(kinds.values())
     share={k:v/n for k,v in kinds.items()}
     if share['gray']>=.94:label='gray'
@@ -83,30 +82,38 @@ def hearts(im,col,y,templates,*,cell_visible):
     if not templates:return unknown('missing_heart_reference')
     c=r.CENTERS[col-1];y=round(y/2)
     hypotheses={}
+    # Cache only inside this observation: coordinates may be identical on a
+    # different screenshot but the pixel evidence never carries over.
+    slot_cache={};band_cache={}
+    def observe_slot(x,yy):
+        k=(x,yy)
+        if k not in slot_cache:slot_cache[k]=slot(im,x,yy,templates)
+        return slot_cache[k]
+    def chromatic_columns(yy):
+        if yy not in band_cache:
+            band_cache[yy]=[(xx,sum(r.pixel_kind(im.getpixel((xx,py))) in ('red','gold')
+                for py in range(yy-10,yy+11))) for xx in range(c-50,c+51)]
+        return band_cache[yy]
     for n in range(1,5):
         for dx in (-2,-1,0,1,2):
             for dy in (-2,0,2):
                 centers=[round(c+dx+(j-(n-1)/2)*21.2) for j in range(n)]
                 # Use the calibrated single-slot shapes, then require all visible
                 # chromatic heart pixels in this band to be explained by the group.
-                slots=[slot(im,x,y+dy,templates) for x in centers]
+                slots=[observe_slot(x,y+dy) for x in centers]
                 if any(s is None for s in slots):continue
                 labels=tuple(s['label'] for s in slots)
                 # Empty hearts at the end are allowed, but not between filled slots.
                 if 'gray' in labels and any(v!='gray' for v in labels[labels.index('gray'):]):continue
-                unexplained=0
-                for xx in range(c-50,c+51):
-                    if any(abs(xx-x)<=10 for x in centers):continue
-                    for yy in range(y+dy-10,y+dy+11):
-                        if r.pixel_kind(im.getpixel((xx,yy))) in ('red','gold'):
-                            unexplained+=1
+                unexplained=sum(count for xx,count in chromatic_columns(y+dy)
+                    if not any(abs(xx-x)<=10 for x in centers))
                 if unexplained>=24:continue
                 # A second gray silhouette can also invalidate an apparently
                 # complete group; pale UI pixels alone cannot.
                 extra_gray=False
                 for xx in range(c-44,c+45,2):
                     if any(abs(xx-x)<18 for x in centers):continue
-                    extra=slot(im,xx,y+dy,templates)
+                    extra=observe_slot(xx,y+dy)
                     if extra and extra['label']=='gray':
                         extra_gray=True;break
                 if extra_gray:continue
