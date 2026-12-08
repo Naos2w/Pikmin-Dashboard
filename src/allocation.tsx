@@ -20,10 +20,10 @@ export function DecorOverview({accounts,capacity,allowVerified=true}:{accounts:R
  const p=policy(phase,capacity);
  const a=accounts[account],c=classify(a,allowVerified);
  return <section className="panel decor-panel">
-  <div className="decor-heading"><div><h2>飾品配置與戰力目標</h2><p>一般常駐、過期活動、當期活動分開管理</p></div><div className="decor-switch" aria-label="配置階段">{(['transition','longTerm'] as DecorPhase[]).map(k=><button key={k} aria-pressed={phase===k} className={phase===k?'active':''} onClick={()=>setPhase(k)}>{phaseLabels[k]}</button>)}</div></div>
+  <div className="decor-heading"><div><h2>既有八色配置目標</h2><p>一般常駐、過期活動、當期活動分開管理</p></div><div className="decor-switch" aria-label="配置階段">{(['transition','longTerm'] as DecorPhase[]).map(k=><button key={k} aria-pressed={phase===k} className={phase===k?'active':''} onClick={()=>setPhase(k)}>{phaseLabels[k]}</button>)}</div></div>
   <div className="decor-targets">{([['ordinary',p.ordinary],['former',p.former],['current',p.current],['reserve',p.reserve]] as [Group,number][]).map(([k,n])=><div className="decor-target" key={k}><span><i className={'decor-key '+k}/>{k==='reserve'?'預留容量':groupNames[k]}</span><strong>{n}<small>{k==='reserve'?' 格':' 隻'}</small></strong></div>)}</div>
   <Stack capacity={capacity} label={phaseLabels[phase]+'目標配置'} segments={[{kind:'ordinary',n:p.ordinary},{kind:'former',n:p.former},{kind:'current',n:p.current},{kind:'reserve',n:p.reserve}]}/>
-  <div className="decor-summary"><span>活動總量目標 <b>{p.activity} 隻</b></span><span>常駐戰力（一般＋舊活動）<b>250 隻</b></span></div>
+  <div className="decor-summary"><span>活動總量目標 <b>{p.activity} 隻</b></span><span>常駐數量（一般＋舊活動）<b>250 隻</b></span></div>
   {p.over>0&&<p className="notice">此配置超過帳號容量 {p.over} 格。</p>}
   <div className="decor-divider"/>
   <h3>三帳號目前配置</h3>
@@ -46,8 +46,8 @@ export function DecorOverview({accounts,capacity,allowVerified=true}:{accounts:R
     const count=c.counts![i],g=c.ordinary?.[i]??0,o=c.former?.[i]??0,k=c.current?.[i]??0,u=c.unclassified?.[i]??0;
     const max=Math.max(...c.counts!,...combatTargets,1);
     return <div className="decor-color-row" key={name}><Color i={i}/><div className="decor-color-bar"><Stack label={name} capacity={max} segments={[{kind:'ordinary',n:g},{kind:'former',n:o},{kind:'current',n:k},{kind:'unknown',n:u}]}/><span className="decor-goal-tick" style={{left:100*combatTargets[i]/max+'%'}} title={'常駐合計目標 '+combatTargets[i]}/></div><b>{count}</b><span className="decor-color-goal">目標 {combatTargets[i]}</span></div>})}</div>}
-  {c.exact&&a.decorSeries&&<><div className="decor-divider"/><h3>飾品系列分色</h3><p className="decor-desc">五週年零食獨立列出，12/7 活動結束前保留，不列入當期蘑菇加成。</p><div className="table-wrap"><table><thead><tr><th>系列</th>{COLOR_NAMES.map(n=><th key={n}>{n}</th>)}<th>合計</th></tr></thead><tbody>{Object.entries(a.decorSeries).map(([k,v])=><tr key={k}><td>{({ordinary:'一般款（含無飾品）',otherLimited:'其他限定',halloween:'萬聖節',moonSausage:'中秋月餅、香腸',anniv3:'三週年杯子蛋糕',anniv4:'四週年禮盒',anniv5:'五週年玩具珠寶',snack:'五週年零食',handbell:'手搖鈴',ornament2025:'2025 裝飾',ornamentBall:'裝飾球'} as Record<string,string>)[k]??k}</td>{v.map((n,i)=><td key={i}>{n}</td>)}<td><b>{total(v)}</b></td></tr>)}</tbody></table></div></>}
+  {c.exact&&a.decorSeries&&<><div className="decor-divider"/><h3>飾品系列分色</h3><p className="decor-desc">歷史快照中的活動系列分類；以該次盤點時間為準。</p><div className="table-wrap"><table><thead><tr><th>系列</th>{COLOR_NAMES.map(n=><th key={n}>{n}</th>)}<th>合計</th></tr></thead><tbody>{Object.entries(a.decorSeries).map(([k,v])=><tr key={k}><td>{({ordinary:'一般款（含無飾品）',otherLimited:'其他限定',halloween:'萬聖節',moonSausage:'中秋月餅、香腸',anniv3:'三週年杯子蛋糕',anniv4:'四週年禮盒',anniv5:'五週年玩具珠寶',snack:'五週年零食',handbell:'手搖鈴',ornament2025:'2025 裝飾',ornamentBall:'裝飾球'} as Record<string,string>)[k]??k}</td>{v.map((n,i)=><td key={i}>{n}</td>)}<td><b>{total(v)}</b></td></tr>)}</tbody></table></div></>}
   {c.exact&&a.heartsTotals&&<><div className="decor-divider"/><h3>愛心盤點（截圖辨識）</h3><div className="table-wrap"><table><thead><tr><th>分類</th><th>可辨識金心</th><th>滿紅心</th><th>未滿紅心</th><th>待核對</th></tr></thead><tbody>{(['ordinary','former','current'] as const).map(k=>{const h=a.heartsTotals![k];return <tr key={k}><td>{groupNames[k]}</td><td>{h.visibleGold+h.fullGoldClear}</td><td>{h.fullRedClear}</td><td>{h.belowFullRedClear}</td><td>{h.uncertain}</td></tr>})}</tbody></table></div><p className="footnote">金心欄為保守辨識數，不代表滿四金心；模糊個體須個別確認。放生後愛心細項須重新盤點。</p></>}
-  <p className="footnote">{c.exact?'分類為已核實的飾品分色盤點；一般款友好度與是否已取得飾品仍需另行核對。':'目前只掌握總數與部分當期活動款，灰色代表尚未分類的個體，≥ 是已辨識下限；不能據此判斷一般款真正缺額。'} 長期目標為逐步達成，不以硬性配額強制淘汰高愛心舊活動款。</p>
+  <p className="footnote">{c.exact?'分類為已核實的飾品分色盤點；一般款友好度與是否已取得飾品仍需另行核對。':'目前只掌握總數與部分當期活動款，灰色代表尚未分類的個體，≥ 是已辨識下限；不能據此判斷一般款真正缺額。'} 長期數量目標供配置參考，不以硬性配額強制淘汰高愛心舊活動款。</p>
  </section>
 }
