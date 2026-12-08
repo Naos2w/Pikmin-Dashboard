@@ -4,11 +4,12 @@ export type AccountId='main'|'c1'|'c2';
 export type SeedType='normal'|'gold'|'large';
 export type RecordAction=
  | {account:AccountId;kind:'release';candidate:number;marked:boolean}
+ | {account:AccountId;kind:'ordinaryRelease';auditId:string;candidateId:string;confirmed:true}
  | {account:AccountId;kind:'collect'|'plant';seedType:SeedType;color?:number}
  | {account:AccountId;kind:'hatch';seedType:SeedType;color:number;source:'stored'|'planted';currentEvent:boolean}
  | {account:AccountId;kind:'undo';targetId:string};
 export type RecordEntry={id:string;account:AccountId;kind:string;at:string;summary:string;archived:boolean;undone:boolean};
-export type SyncState<D,S>={baseKey:string;revision:number;data:D;current:S;marks:Record<AccountId,number[]>;latestUndo:Record<AccountId,string|null>;history:RecordEntry[];activeIds:string[]};
+export type SyncState<D,S>={baseKey:string;revision:number;data:D;current:S;marks:Record<AccountId,number[]>;latestUndo:Record<AccountId,string|null>;history:RecordEntry[];activeIds:string[];ordinaryRelease?:unknown};
 export type ManualSeedling={stored:number[];planted:number[];gold:number;large:number;plantedGold?:number;plantedLarge?:number};
 export const COLOR_LABELS=['紅色','黃色','藍色','紫色','白色','羽翅','岩石','冰凍'];
 const ACCOUNT_LABELS={main:'主帳號',c1:'C1',c2:'C2'};

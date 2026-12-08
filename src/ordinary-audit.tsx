@@ -5,14 +5,14 @@ const fmt=(s:string)=>new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',ye
 function SpeciesDot({species}:{species:Species}){return <span className="audit-species"><i style={{background:SPECIES_COLOR[species]}}/>{SPECIES_LABEL[species]}</span>}
 function Metric({label,n,sub}:{label:string;n:number|string;sub?:string}){return <div className="audit-metric"><span>{label}</span><strong>{n}</strong>{sub&&<small>{sub}</small>}</div>}
 export function AuditSource({view}:{view:AuditView}){
- return <div className="audit-source"><span>實測飾品盤點</span><strong>{fmt(view.census.observedThrough)}</strong><span>{view.stale?'需重新核對':'已同步盤點'}</span>{view.stale&&<p>{view.staleReason}</p>}<p>這是手機盤點時的實際持有量；不代表此刻即時遊戲狀態。</p></div>;
+ return <div className="audit-source"><span>實測飾品盤點</span><strong>{fmt(view.census.observedThrough)}</strong><span>{view.stale?'需重新核對':'已同步盤點'}</span>{view.stale&&<p>{view.staleReason}</p>}<p>{view.ledger&&(view.ledger.recorded||view.ledger.eventHatches)?`以手機實測為基準，已套用 ${view.ledger.recorded} 筆放生及 ${view.ledger.eventHatches} 筆當期活動孵化登記；不代表即時遊戲狀態。`:'這是手機盤點時的實際持有量；不代表此刻即時遊戲狀態。'}</p></div>;
 }
 export function AuditOverview({view,capacity,onDecor,onRelease,projectedTotals}:{view:AuditView;capacity:number;onDecor:(id:AuditAccountId)=>void;onRelease:(id:AuditAccountId)=>void;projectedTotals?:Record<AuditAccountId,number>}){
  const t=view.census.totals;
  return <section className="panel audit-panel">
   <div className="audit-heading"><div><h2>飾品收藏總覽</h2><p>普通飾品：同色、同款保留一隻；最愛與唯一款獨立保護。</p></div><span className="audit-muted">最近一次逐款盤點</span></div>
   <AuditSource view={view}/>
-  <div className="audit-metrics"><Metric label="實際盤點庫存" n={t.rosterTotal}/><Metric label="普通飾品" n={t.ordinaryDecorated}/><Metric label="各帳號不同款式合計" n={t.distinctHeldSum}/><Metric label="重複個體" n={t.duplicates}/></div>
+  <div className="audit-metrics"><Metric label={view.ledger&&(view.ledger.recorded||view.ledger.eventHatches)?"盤點＋後續登記":"實際盤點庫存"} n={t.rosterTotal} sub={view.ledger&&(view.ledger.recorded||view.ledger.eventHatches)?"原始實測 "+view.observedCensus.totals.rosterTotal+" 隻":undefined}/><Metric label="普通飾品" n={t.ordinaryDecorated}/><Metric label="各帳號不同款式合計" n={t.distinctHeldSum}/><Metric label="重複個體" n={t.duplicates}/></div>
   <div className="audit-account-grid">{ACCOUNT_IDS.map(id=>{const a=view.census.accounts[id];const actual=a.rosterTotal;return <article className="audit-account" key={id}>
    <div className="audit-account-head"><strong>{ACCOUNT_LABEL[id]}</strong><span>剩餘 {capacity-actual} 格</span></div>
    <div className="audit-big">{actual}<small> / {capacity}</small></div>
@@ -62,20 +62,32 @@ export function DecorManagement({view,account}:{view:AuditView;account:AuditAcco
 function Individual({person,label}:{person:LiveIndividual;label:string}){
  return <div className="audit-individual"><span className="audit-muted">{label}</span><strong>{person.name}</strong><span>{friendshipLabel(person.visibleFriendship)} · {person.favorite?'已標最愛':'未標最愛'}</span><span>發現日 {person.discovered} · {person.steps.toLocaleString('zh-TW')} 步</span><span>{person.addToSquadEnabled?'核對時可按加進隊伍':'核對時加入隊伍按鈕灰色'}</span></div>;
 }
-export function ReleaseManagement({view,account,capacity,reserve}:{view:AuditView;account:AuditAccountId;capacity:number;reserve:number}){
- const [mode,setMode]=useState<'all'|'priority'|'hold'|'pending'>('all');
+export function ReleaseManagement({view,account,capacity,reserve,editable,onRecord,onUndo,undoId}:{view:AuditView;account:AuditAccountId;capacity:number;reserve:number;editable:boolean;onRecord:(auditId:string,candidateId:string)=>void;onUndo:()=>void;undoId:string|null}){
+ const [mode,setMode]=useState<'all'|'priority'|'hold'|'pending'|'recorded'>('all');
+ const [confirm,setConfirm]=useState<string|null>(null);
  const a=view.census.accounts[account],review=view.review,live=liveRows(review,account),pending=review?.accounts[account]?.candidates.filter(c=>!c.stageOneShortlist||!live.length)??[];
- const p=live.filter(x=>x.priority).length,hold=live.length-p;
+ const getRecord=(x:typeof live[number])=>view.ledger?.candidates.find(c=>c.account===account&&c.species===x.species&&c.series===x.series&&c.evidence===x.candidate.evidence&&c.name===x.candidate.name&&c.discovered===x.candidate.discovered&&c.steps===x.candidate.steps);
+ const done=live.filter(x=>getRecord(x)?.recorded).length;
+ const ready=(x:typeof live[number])=>!getRecord(x)?.recorded&&(view.ledger?getRecord(x)?.canRecord===true:x.priority&&!view.stale);
+ const p=live.filter(ready).length,hold=live.length-done-p;
  const need=Math.max(0,a.rosterTotal-(capacity-reserve));
  return <section className="panel audit-panel">
   <div className="audit-heading"><div><h2>{ACCOUNT_LABEL[account]}・新版放生候選</h2><p>同款已存在保留者，優先非最愛、友好度較低的個體。只提供核對名單，不操作遊戲。</p></div></div>
   <AuditSource view={view}/>
-  <div className="audit-metrics"><Metric label="重複普通飾品" n={a.duplicates}/><Metric label="非最愛候選" n={a.nonfavoriteCandidates}/><Metric label="首批已核對" n={live.length}/><Metric label="暫緩" n={hold}/></div>
-  <div className="audit-capacity"><div><span className="audit-muted">當次剩餘空間</span><strong>{capacity-a.rosterTotal} 格</strong></div><div><span className="audit-muted">達到預留 {reserve} 格需整理</span><strong>{need} 隻</strong></div><div><span className="audit-muted">首批優先候選</span><strong>{p} 隻</strong></div></div>
-  <p className="audit-info">名單僅供查閱；新候選的實際放生紀錄與庫存扣減尚未接入。不可用舊快照索引勾選新個體。隊伍按鈕狀態以最近個體檢查為準，不是戰力指標。</p>
+  <div className="audit-metrics"><Metric label="重複普通飾品" n={a.duplicates}/><Metric label="非最愛候選" n={a.nonfavoriteCandidates}/><Metric label="首批已核對" n={live.length}/><Metric label="已登記／暫緩" n={done+" / "+hold}/></div>
+  <div className="audit-capacity"><div><span className="audit-muted">目前帳面剩餘</span><strong>{capacity-a.rosterTotal} 格</strong></div><div><span className="audit-muted">達到預留 {reserve} 格需整理</span><strong>{need} 隻</strong></div><div><span className="audit-muted">首批優先候選</span><strong>{p} 隻</strong></div></div>
+  <p className="audit-info">請先在遊戲確認名稱、發現日、最愛及同款保留者，完成實際放生後才登記。登記只更新網站，不控制手機。唯一款、最愛、暫緩及未核對個體禁止登記。</p>
+  {(!view.ledger||view.stale)&&<p className="notice">目前未能核對新版放生紀錄或盤點已過期，暫停登記；保留已完成紀錄。</p>}
+  <div className="undo-row"><button className="refresh" disabled={!editable||!undoId} onClick={onUndo}>復原最近一筆新版放生登記</button></div>
   {review?.priorityLiveVerification&&<p className="audit-muted">個體詳情核對：{fmt(review.priorityLiveVerification.observedThrough)}</p>}
-  <div className="audit-segments" role="group" aria-label="候選篩選">{([['all','全部'],['priority','優先'],['hold','暫緩'],['pending','待個體確認']] as const).map(([id,label])=><button key={id} aria-pressed={mode===id} className={mode===id?'selected':''} onClick={()=>setMode(id)}>{label}</button>)}</div>
-  {mode!=='pending'&&live.filter(x=>mode==='all'||(mode==='priority'?x.priority:!x.priority)).map(x=><details className="audit-candidate" key={x.candidate.name+'|'+x.candidate.discovered+'|'+x.candidate.steps}><summary><SpeciesDot species={x.species}/><div><strong>{seriesLabel(x.series)} · {x.candidate.name}</strong><span>{friendshipLabel(x.candidate.visibleFriendship)} · 未標最愛</span></div><span className={x.priority?'audit-ready':'audit-hold'}>{x.priority?'優先核對':'暫緩'}</span></summary><div className="audit-individual-grid"><Individual person={x.candidate} label="候選個體"/><Individual person={x.keeper} label="同款保留者"/></div></details>)}
+  <div className="audit-segments" role="group" aria-label="候選篩選">{([['all','全部'],['priority','優先'],['hold','暫緩'],['pending','待個體確認'],['recorded','已登記']] as const).map(([id,label])=><button key={id} aria-pressed={mode===id} className={mode===id?'selected':''} onClick={()=>setMode(id)}>{label}</button>)}</div>
+  {mode!=='pending'&&live.filter(x=>mode==='all'||(mode==='recorded'?getRecord(x)?.recorded:mode==='priority'?ready(x):!getRecord(x)?.recorded&&!ready(x))).map(x=>{
+   const record=getRecord(x),id=record?.id??x.candidate.name+'|'+x.candidate.discovered+'|'+x.candidate.steps;
+   const recorded=record?.recorded===true,allowed=!!view.ledger&&!view.stale&&record?.canRecord===true&&editable;
+   return <details className="audit-candidate" key={id}><summary><SpeciesDot species={x.species}/><div><strong>{seriesLabel(x.series)} · {x.candidate.name}</strong><span>{friendshipLabel(x.candidate.visibleFriendship)} · 未標最愛</span></div><span className={recorded||ready(x)?'audit-ready':'audit-hold'}>{recorded?'已登記':ready(x)?'可登記候選':'暫緩'}</span></summary><div className="audit-individual-grid"><Individual person={x.candidate} label="候選個體"/><Individual person={x.keeper} label="同款保留者"/></div>
+    <div className="audit-record-actions">{recorded?<span>已從帳面庫存與同款數量扣除；可復原最近一筆登記。</span>:confirm===id?<><p>確認已在遊戲實際放生「{x.candidate.name}」？此操作會扣除網站庫存 1 隻。</p><button className="refresh" onClick={()=>setConfirm(null)}>取消</button><button className="primary-action" disabled={!allowed} onClick={()=>{if(!allowed||!record||!view.ledger)return;setConfirm(null);onRecord(view.ledger.auditId,record.id);}}>確認已放生</button></>:<><span>{record?.blockReason||'請確認遊戲狀態後再登記。'}</span><button className="primary-action" disabled={!allowed} onClick={()=>setConfirm(id)}>登記已放生</button></>}</div>
+   </details>
+  })}
   {(mode==='all'||mode==='pending')&&<><div className="audit-subheading"><h3>尚待逐隻確認 · {pending.length} 隻</h3><p>依保存截圖辨識，非即時可放生清單。名稱可能截斷。</p></div>{pending.map(x=><div className="audit-candidate pending" key={x.id}><SpeciesDot species={x.species}/><div><strong>{categoryLabel(x.category)}・{seriesLabel(x.series)}</strong><span>{x.displayName} · {x.location}</span></div><span className="audit-muted">待確認</span></div>)}</>}
   {!review&&<p className="audit-empty">尚無與這次逐款盤點相符的個體候選紀錄。</p>}
   <p className="footnote">本頁不追蹤蘑菇工作力。最愛、唯一款及稀有變體仍保護；八色數量、活動與剩餘容量由庫存及培養管理頁分開管理。</p>

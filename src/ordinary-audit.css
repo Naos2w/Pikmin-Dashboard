@@ -94,3 +94,5 @@
  .tabs button{flex:0 0 auto;padding:11px 12px}
  .audit-source span:last-of-type{margin-left:0}
 }
+
+.audit-record-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:9px;padding:0 2px 14px;color:#68776c;font-size:12px}.audit-record-actions>span,.audit-record-actions>p{flex:1 1 180px}.audit-record-actions button{white-space:nowrap}.audit-record-actions .primary-action:disabled{opacity:.5;cursor:not-allowed}
