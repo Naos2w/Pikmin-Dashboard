@@ -60,10 +60,11 @@ function App(){
  if(!data)return <main className="shell"><header><div className="brand"><span className="sprout">✳</span><div><h1>Pikmin Dashboard</h1><p>私人皮克敏管理</p></div></div></header><div className="panel">{error?'無法載入紀錄：'+error:'正在讀取紀錄…'} {error&&<button onClick={()=>void load(true)}>重新整理</button>}</div></main>;
  const latest=data.snapshots.at(-1)!;const base=date==='latest'?latest:(data.snapshots.find(s=>(s.at||s.date)===date)||latest);const old=date!=='latest';
  const live=!old&&sync?sync.current:base;const snap=!old&&sync?{...live,accounts:Object.fromEntries(ACCOUNTS.map(x=>[x.id,projectDecor(live.accounts[x.id],sync.marks[x.id])])) as Record<ID,Account>}:live;const a=snap.accounts[account];const decor=classify(a);const prev=data.snapshots[data.snapshots.indexOf(base)-1];
- const audit=!old?readAudit(data.lastAttempt,sync?.revision??null,latest.at||latest.date):null;
+ const audit=!old?readAudit(data.lastAttempt,sync?.revision??null,latest.at||latest.date,sync?.ordinaryRelease):null;
  const editable=!old&&online&&!!sync&&!busy;const marked=!old&&sync?sync.marks[account]:[];const candidateCount=a.releaseCandidates?.length??0;
  const lastUndo=!old&&sync?sync.latestUndo[account]:null;
  const undo=()=>{if(lastUndo)void submit({account,kind:'undo',targetId:lastUndo});};
+ const releaseUndo=lastUndo&&sync?.history.some(e=>e.id===lastUndo&&e.kind==='ordinaryRelease'&&!e.undone&&!e.archived)?lastUndo:null;
  const accountSwitch=<div className="account-switch" aria-label="選擇帳號">{ACCOUNTS.map(x=><button className={account===x.id?'active':''} key={x.id} aria-pressed={account===x.id} onClick={()=>{setAccount(x.id);setFeedback('')}}>{x.name}</button>)}</div>;
  const detail=validCounts(a), seedlings=a.seedling&&validSeeds(a.seedling)?a.seedling:undefined;
  const needs=detail?data.targets.map((t,i)=>Math.max(deficit(t,a.counts![i]-(a.currentEventMinimum?.[i]??0)),decor.ordinary?deficit(ordinaryTargets.transition[i],decor.ordinary[i]):0)):null;
@@ -79,7 +80,7 @@ function App(){
  {old?<div className="notice">目前查看原始盤點快照，僅供查閱。</div>:<p className="footnote view-note">目前狀態＝最近盤點＋你已儲存的手動操作，尚未重新向遊戲核實。</p>}
  {tab==='overview'&&<>
  {audit&&<AuditOverview view={audit} capacity={data.capacity} projectedTotals={Object.fromEntries(ACCOUNTS.map(x=>[x.id,snap.accounts[x.id].total])) as Record<ID,number>} onDecor={id=>{setAccount(id);setTab('decor')}} onRelease={id=>{setAccount(id);setTab('release')}}/>}
- {audit&&<p className="footnote view-note">以下為舊完整快照與後續手動紀錄的推算；逐款盤點數字以剛才的實測區塊為準。</p>}
+ {audit&&<p className="footnote view-note">以下為舊完整快照與後續手動紀錄的推算；逐款盤點與已登記放生數字以上方區塊為準。</p>}
   <div className="account-grid">{ACCOUNTS.map(x=>{const k=snap.accounts[x.id],delta=prev?k.total-prev.accounts[x.id].total:null;return <article className="account" key={x.id}><div className="account-top"><span>{x.name}</span><span className="small">{delta!==null?(delta>0?'＋':'')+delta+' 隻':'—'}</span></div><div className="big">{k.total}<span> / {data.capacity}</span></div><div className="track"><i style={{width:Math.min(100,k.total/data.capacity*100)+'%'}}/></div><div className="account-foot"><span>剩餘 {data.capacity-k.total} 格</span><span>{k.seedling?sum(k.seedling.stored)+k.seedling.gold+k.seedling.large+'/'+data.seedCapacity+' 花苗':'花苗未盤點'}</span></div><div className="account-links"><button className="detail-link" onClick={()=>{setAccount(x.id);setTab('plan')}}>培養管理 →</button><button className="detail-link release-link" onClick={()=>{setAccount(x.id);setTab('release')}}>{audit?'查看新版放生候選':`待放生 ${(k.releaseCandidates?.length??0)-(!old?(sync?.marks[x.id].length??0):0)} 隻`} →</button></div></article>})}</div>
   <DecorOverview accounts={snap.accounts} capacity={data.capacity} allowVerified={true}/>
   <Section title="八色庫存比較" desc="以下為所有已孵化個體（含活動款），不是已完成的常駐滿金心數量。"><div className="table-wrap"><table><thead><tr><th>種類</th><th>常駐目標</th>{ACCOUNTS.map(x=><th key={x.id}>{x.name}</th>)}</tr></thead><tbody>{COLORS.map((c,i)=><tr key={c.label}><td><Dot i={i}/></td><td>{data.targets[i]}</td>{ACCOUNTS.map(x=>{const k=snap.accounts[x.id];const n=validCounts(k)?k.counts![i]:null;const d=n===null?null:n-data.targets[i];return <td key={x.id}><span className="number">{n??'—'}</span>{d!==null&&<span className={'diff '+(d<0?'negative':d>0?'surplus':'neutral')}>{d>0?'+'+d:d===0?'達標':d}</span>}</td>})}</tr>)}</tbody><tfoot><tr><td>總計</td><td>{sum(data.targets)}</td>{ACCOUNTS.map(x=><td key={x.id}>{snap.accounts[x.id].total}</td>)}</tr></tfoot></table></div><p className="footnote">{snap.note}</p></Section>
@@ -100,7 +101,7 @@ function App(){
  </>}
  {tab==='release'&&<>
   {accountSwitch}
-  {audit&&<ReleaseManagement key={account} view={audit} account={account} capacity={data.capacity} reserve={data.reserve}/>}
+  {audit&&<ReleaseManagement key={account} view={audit} account={account} capacity={data.capacity} reserve={data.reserve} editable={editable} onRecord={(auditId,candidateId)=>void submit({account,kind:'ordinaryRelease',auditId,candidateId,confirmed:true})} undoId={releaseUndo} onUndo={undo}/>}
   {audit&&<p className="footnote view-note">以下為舊快照的放生紀錄，只供核對；不使用舊索引標記新版候選。</p>}
   <div className="plan-grid"><div className="metric"><span>候選數量</span><strong>{candidateCount}<small> 隻</small></strong></div><div className="metric"><span>已標記放生</span><strong>{marked.length}<small> 隻</small></strong></div><div className="metric"><span>剩餘容量</span><strong>{data.capacity-a.total}<small> 格</small></strong></div></div>
   <Section title="放生候選" desc="核對名稱、友好度與收藏星號；請先在遊戲實際放生，再勾選完成。取消勾選只會修正網站紀錄。">

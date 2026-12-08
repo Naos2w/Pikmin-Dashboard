@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
+import {ordinaryReleaseState,normalizeOrdinaryRelease} from './ordinary-release.mjs';
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, unlinkSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -66,6 +67,13 @@ function apply(a,marks,op,d){
       if(op.marked)marks.push(op.candidate);else marks.splice(marks.indexOf(op.candidate),1);
       delete a.eventEstimate;break;
     }
+    case 'ordinaryRelease': {
+      assert(Number.isInteger(op.color)&&op.color>=0&&op.color<8&&typeof op.auditId==='string'&&typeof op.candidateId==='string','普通飾品放生紀錄格式不符。',500);
+      assert(a.counts[op.color]>0&&a.total>0,'普通飾品放生紀錄超過庫存。',409);
+      a.counts[op.color]--;a.total--;
+      // The old snapshot's decor breakdown no longer describes this independently audited variant.
+      delete a.decorCounts;delete a.decorSeries;delete a.heartsTotals;delete a.eventEstimate;break;
+    }
     case 'collect': seedChange(a,op.seedType,op.color,false,1);break;
     case 'plant': seedChange(a,op.seedType,op.color,false,-1);seedChange(a,op.seedType,op.color,true,1);break;
     case 'hatch':
@@ -87,7 +95,7 @@ export function project(d,events){
   const undone=new Set(relevant.filter(e=>e.kind==='undo').map(e=>e.targetId));
   const active=relevant.filter(e=>e.kind!=='undo'&&!undone.has(e.id));
   for(const e of active){assert(accountIds.includes(e.account),'操作紀錄帳號不符。',500);apply(current.accounts[e.account],marks[e.account],e,d);}
-  return {baseKey:key,revision:events.length,data:d,current,marks,activeIds:active.map(e=>e.id),
+  return {baseKey:key,revision:events.length,data:d,current,marks,activeIds:active.map(e=>e.id),ordinaryRelease:ordinaryReleaseState(d,events,current,key),
     latestUndo:Object.fromEntries(accountIds.map(id=>[id,active.findLast(e=>e.account===id)?.id??null])),
     history:events.slice(-300).reverse().map(e=>({...e,archived:e.baseKey!==key,undone:undone.has(e.id)}))};
 }
@@ -99,7 +107,8 @@ export function transact(d,events,body,now=new Date().toISOString()){
   assert(body.baseKey===state.baseKey&&body.revision===state.revision,'資料已被其他裝置或新盤點更新，請確認最新數量再操作。',409);
   const x=body.action;assert(x&&accountIds.includes(x.account),'帳號無效。');
   const a=state.current.accounts[x.account];validateAccount(a,d);
-  const op=normalizeAction(x,a,state.marks[x.account]);
+  if(x.kind==='release'&&d.lastAttempt?.ordinaryVariantCensus)fail('新版逐款盤點已存在，舊候選索引僅供查閱。',409);
+  const op=x.kind==='ordinaryRelease'?normalizeOrdinaryRelease(x,state):normalizeAction(x,a,state.marks[x.account]);
   if(op.kind==='undo'){
     assert(state.latestUndo[op.account]===op.targetId,'只能復原該帳號最近一筆未復原操作。',409);
   }else if(op.kind==='release'&&state.marks[op.account].includes(op.candidate)===op.marked){
