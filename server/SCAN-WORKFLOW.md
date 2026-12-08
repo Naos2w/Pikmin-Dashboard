@@ -56,6 +56,19 @@ Requires Python with Pillow. Uses archived five-column 1280x2772 roster screensh
 - Model color is only a visibility hint, not confirmation that a decoration is worn. Loading and obscured models remain unverified. The category or a single species filter cannot assign an exact series or rare status; the output must not populate inventory or release decisions.
 - Live navigation, multi-page filtered completeness and linking to persistent individual identities require further verification and explicit permission before accessing POCO.
 
+## Phase 04.4 — ordered dex scan replay
+- Run `python scripts/dex-scan-runner.py SOURCE PRIVATE_REPLAY_PLAN.json PRIVATE_DEX_ANNOTATIONS.json PRIVATE_JOB_DIR`. The plan schema dex-scan-replay-v1 maps account:category:species keys to up to three local PNGs with account and file. Frames and anchors are local and hashed; the plan is for archived simulation only.
+- The runner creates 96 tasks (3 accounts, 4 supported screen categories, 8 species). A verified category, visible owned list, selected species, visible name cards and model visibility are required before a frame becomes review_ready. This is NOT complete list coverage or proof of worn/rare variant. Other categories need templates.
+- Uncertain frames emit next-action requests (open category, reveal/select color, wait/recapture or manual review). No actual phone input occurs. Exact duplicate frame hashes are rejected, including when used for another task on the same account. At most three attempts per task; missing archive frames remain not_captured. It never treats an unknown or empty-looking list as zero inventory.
+- Checkpoints bind the replay plan, calibration references and all image hashes. Use --stop-after N to test interruption and run again with identical inputs to resume; the final summary should be unchanged on a third run. Do not remove an active lock. A new plan/changed frames require a new private job folder.
+- Publish only final aggregate replay diagnostics via kind=publishDexScanReplay, archiveId, summary. No automatic application, persistent identity, exact variant confirmation, actual recapture, complete multi-page scan or live navigation is asserted.
+
+## Phase 04.5 — evidence-bound navigation intents and page acceptance
+- Run `python scripts/replay-dex-navigation.py SOURCE PRIVATE_REPLAY_PLAN.json PRIVATE_DEX_ANNOTATIONS.json PRIVATE_V4_REPLAY/summary.json PRIVATE_V3/refinement-full.json PRIVATE_JOB_DIR`. The runner replays actual archived single-filter frames, generates the next action intent from each observed screen, and separately evaluates historical roster overlap pairs. It does not issue device commands.
+- Each reply must bind the expected intent, account, and screenshot hash. A duplicate frame cannot extend a page chain. A continuation requires the same task and previous accepted screenshot hash, consistent positive displacement, distinct ordered row mappings, and two strong matching rows. This is review-only evidence, never a persistent identity merge.
+- Three consecutive failures or a 40-page safety cap require human review. Unknown list end is incomplete; a stationary screenshot is never proof of list completion. Checkpoint resumes bind the archived inputs; `--stop-after N` supports interruption testing.
+- Publish final aggregate diagnostics only via kind=publishDexNavigation, archiveId, summary. No device commands, actual filtered continuations, complete list, or inventory update can be claimed by this replay.
+
 ## Known gaps
 - Automatic screen navigation, layout/individual detection, exact decor/friendship/favorite recognition, and seed recognition are not implemented to a production-ready level.
 - The image diagnostics are intentionally conservative; low-confidence pairs require visual review. No image is dropped.

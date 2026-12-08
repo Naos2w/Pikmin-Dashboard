@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {validateDexNavigation} from '../server/dex-navigation-summary.mjs';
+const digest='a'.repeat(64),createdAt='2026-12-08T00:00:00Z';
+const prior={schema:'dex-scan-replay-summary-v1',source:'archived_simulation',automaticInventory:false,evidenceDigest:digest,createdAt,counts:{review_ready:7,needs_review:7,frameAttempts:19}};
+const ref={schema:'recognition-refinement-v1',inventoryDeduplicated:false,counts:{adjacentPairs:60}};
+const report={schema:'dex-navigation-summary-v1',source:'archived_replay_and_separate_overlap_review',automaticInventory:false,liveNavigationValidated:false,createdAt,evidenceDigest:digest,replayDigest:digest,counts:{replayedTasks:14,firstPagesForReview:7,blockedBeforePage:7,observations:19,recoveryRequests:12,acceptedContinuationPages:0,completeFilteredLists:0,inventoryApplied:0},overlap:{pairs:60,no_progress:14,retry_smaller_scroll:45,review_partial_overlap:1,review_contiguous_overlap:0},policy:{maxFailures:3,maxPages:40,requiresBoundPair:true,requiresTwoStrongRows:true,unknownEndIsIncomplete:true,deviceCommandsEnabled:false}};
+test('offline navigation report preserves aggregate evidence',()=>assert.deepEqual(validateDexNavigation(report,prior,ref),report));
+test('reject false inventory, live, or completion claims',()=>{for(const patch of [{automaticInventory:true},{liveNavigationValidated:true},{counts:{...report.counts,completeFilteredLists:1}},{counts:{...report.counts,inventoryApplied:1}},{policy:{...report.policy,deviceCommandsEnabled:true}}])assert.throws(()=>validateDexNavigation({...report,...patch},prior,ref));});
+test('reject stale baseline and inconsistent aggregates',()=>{assert.throws(()=>validateDexNavigation({...report,replayDigest:'b'.repeat(64)},prior,ref));assert.throws(()=>validateDexNavigation({...report,overlap:{...report.overlap,no_progress:15}},prior,ref));assert.throws(()=>validateDexNavigation({...report,counts:{...report.counts,recoveryRequests:11}},prior,ref));});
