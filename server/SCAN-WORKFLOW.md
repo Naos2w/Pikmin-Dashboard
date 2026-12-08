@@ -41,6 +41,14 @@ Requires Python with Pillow. Uses archived five-column 1280x2772 roster screensh
 - The archived files may not contain enough shared visible rows for exact deduplication. This gate is a future capture acceptance policy, not an implemented automatic swipe/recapture loop.
 - Publish only aggregate refinement diagnostics with kind=publishRefinement, archiveId, summary. The server requires the prior evidence digest and preserves both the previous benchmark and inventory ledger. Keep the raw crops and CSV private.
 
+## Phase 04.3 — ordinary family references, white-eye and gray-heart diagnostics
+- Run `python scripts/evaluate-ordinary-reference.py SOURCE PRIVATE_V3/refinement-full.json PRIVATE_BASE_LABELS.json PRIVATE_ORDINARY_LABELS.json PRIVATE_V4`.
+- The annotation schema ordinary-reference-labels-v1 has training (main only), benchmark, hearts and species (C1/C2 only). Each annotation has screenshot page, heartY and col plus human-verified category/series/species or heartCount. Archive labels are not persistent IDs.
+- Category-constrained body shape/histogram matching suggests convenience bottle-cap/snack, bakery bread/pastry and forest beetle/acorn families. All rare statuses remain unverified. Forest is explicitly withheld after weak evaluation; preserve raw errors for regression.
+- White-eye evidence requires paired red blobs and gray body; gray-heart recovery only uses established rows with at least three other detected cells and a matching heart silhouette. No additional inventory is counted.
+- The evaluation separately compares the new low-heart/white-species sample and frozen prior species sample. These hand-selected small samples are not population accuracy.
+- Publish only aggregate reports through kind=publishOrdinaryReference, archiveId, summary. The previous evidence digest and refinement hash must match. Private screenshots, annotations, and review CSV are never committed or published.
+
 ## Known gaps
 - Automatic screen navigation, layout/individual detection, exact decor/friendship/favorite recognition, and seed recognition are not implemented to a production-ready level.
 - The image diagnostics are intentionally conservative; low-confidence pairs require visual review. No image is dropped.
