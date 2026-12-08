@@ -1,7 +1,9 @@
 import {defineConfig} from 'vite';
+import {zodCommentCompatibility} from './scripts/zod-rollup-compat.mjs';
 
 // Never copy the local private public/data/snapshots.json to a cloud build.
 export default defineConfig({
+ plugins:[zodCommentCompatibility()],
  publicDir:false,
  // Keep the stable React runtime in its own cacheable chunk. The auth gate
  // remains the existing cloud implementation; no authentication is bypassed.

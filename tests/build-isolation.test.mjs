@@ -22,8 +22,11 @@ test('local adapter preserves fetch arguments and cannot masquerade as cloud gat
 test('in-memory production build graphs keep cloud authentication isolated and chunks under 500 kB',async()=>{
  for(const cloud of [false,true]){
   // No copies of private public files and no write to served dist.
+  const warnings=[];
   const result=await build({root,configFile:fileURLToPath(new URL(cloud?'../vite.cloud.config.ts':'../vite.config.ts',import.meta.url)),
-   publicDir:false,logLevel:'silent',build:{write:false,reportCompressedSize:false,emptyOutDir:false}});
+   publicDir:false,logLevel:'silent',build:{write:false,reportCompressedSize:false,emptyOutDir:false,
+    rollupOptions:{onwarn(warning){warnings.push(warning)}}}});
+  assert.ok(!warnings.some(w=>w.message.includes('contains an annotation that Rollup cannot interpret')),warnings.map(w=>w.message).join('\n'));
   const chunks=(Array.isArray(result)?result:[result]).flatMap(x=>x.output??[]).filter(x=>x.type==='chunk');
   assert.ok(chunks.length);
   const modules=chunks.flatMap(c=>Object.keys(c.modules)).map(s=>s.replaceAll('\\','/'));
