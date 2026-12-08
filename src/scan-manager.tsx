@@ -51,6 +51,26 @@ function RefinementReview({manager,archiveId}:{manager:unknown;archiveId:string|
  </section>;
 }
 
+function OrdinaryReferenceReview({manager,archiveId}:{manager:unknown;archiveId:string|undefined}){
+ const m=manager as any,w=m?.ordinaryReference,s=w?.summary;
+ if(!archiveId||w?.archiveId!==archiveId||w?.baselineHash!==m?.recognitionRefinement?.hash||m?.recognitionRefinement?.baselineHash!==m?.recognition?.hash||s?.schema!=='ordinary-reference-summary-v1'||s.automaticInventory!==false)return null;
+ const c=s.counts,e=s.evaluation;
+ if(!c||!e||!['ordinaryFamilyHints','reviewFamilyHints','withheldFamilyHints','whiteEyeHints','grayOnlyCandidates','templateCount'].every(k=>num(c[k])))return null;
+ const valid=(v:Metric)=>v&&num(v.labeled)&&num(v.predicted)&&num(v.correct)&&v.correct<=v.predicted&&v.predicted<=v.labeled;
+ const categories=[['convenience','便利商店・瓶蓋／零食'],['bakery','麵包店・麵包／糕點'],['forest','森林・鍬形蟲／橡實']] as const;
+ const comparisons=[['species','白色等種類抽查'],['hearts','低心數及灰心抽查'],['speciesRegression','舊種類樣本回歸']] as const;
+ if(!categories.every(([k])=>valid(e.familyByCategory?.[k]?.result))||!comparisons.every(([k])=>valid(e[k]?.previous)&&valid(e[k]?.expanded)))return null;
+ const pct=(n:number,d:number)=>d?(100*n/d).toFixed(1)+'%':'—';
+ return <section className="panel audit-panel scan-panel">
+ <div className="audit-heading"><div><h2>普通飾品與友好度強化</h2><p>歷史截圖 · {fmt(s.createdAt)} · 造型系列提示，不判定稀有版本</p></div></div>
+ <div className="audit-metrics">{[{n:'普通造型參考',v:c.templateCount},{n:'可供複核提示',v:c.reviewFamilyHints},{n:'森林暫緩提示',v:c.withheldFamilyHints},{n:'白色特徵提示',v:c.whiteEyeHints}].map(x=><div className="audit-metric" key={x.n}><span>{x.n}</span><strong>{x.v}</strong></div>)}</div>
+ <div className="table-wrap"><table className="scan-table"><thead><tr><th>分類／造型</th><th>正確／作答</th><th>正確率</th><th>涵蓋率</th><th>用途</th></tr></thead><tbody>{categories.map(([k,name])=>{const v=e.familyByCategory[k].result as Metric;return <tr key={k}><td>{name}</td><td>{v.correct}/{v.predicted}</td><td>{pct(v.correct,v.predicted)}</td><td>{pct(v.predicted,v.labeled)}</td><td>{k==='forest'?'實驗・暫緩':'人工複核'}</td></tr>})}</tbody></table></div>
+ <div className="audit-subheading"><h3>種類與可見愛心回歸檢查</h3><p>正確數／標註數，同一批樣本比較。</p></div>
+ <div className="table-wrap"><table className="scan-table"><thead><tr><th>項目</th><th>舊版</th><th>新版</th><th>新版作答涵蓋率</th></tr></thead><tbody>{comparisons.map(([k,name])=>{const a=e[k].previous as Metric,b=e[k].expanded as Metric;return <tr key={k}><td>{name}</td><td>{a.correct}/{a.labeled}</td><td>{b.correct}/{b.labeled}</td><td>{pct(b.predicted,b.labeled)}</td></tr>})}</tbody></table></div>
+ <p className="audit-info">另找到 {c.grayOnlyCandidates} 個灰心畫面候選（包含重複截圖）。所有提示仍需人工核對；森林誤判偏高，排除於主要造型複核提示，不把一般造型直接視為已確認稀有狀態。</p>
+ </section>;
+}
+
 export function ScanManager({manager,revision,lastSnapshotAt}:{manager:unknown;revision:number|null;lastSnapshotAt:string}){
  const r=reportOf(manager);const lease=(manager as any)?.lease;
  const active=lease&&['PC1','PC2'].includes(lease.host)&&Number.isFinite(Date.parse(lease.expiresAt))&&Date.parse(lease.expiresAt)>Date.now();
@@ -73,5 +93,6 @@ export function ScanManager({manager,revision,lastSnapshotAt}:{manager:unknown;r
  </section>
  <RecognitionReview manager={manager} archiveId={r?.id}/>
  <RefinementReview manager={manager} archiveId={r?.id}/>
+ <OrdinaryReferenceReview manager={manager} archiveId={r?.id}/>
  </>
 }
