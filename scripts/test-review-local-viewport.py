@@ -61,6 +61,29 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(r['rawCandidateCells'], 0)
         self.assertFalse(r['completeInventory'])
 
+    def test_opt_in_body_experiment_preserves_legacy_candidate(self):
+        from PIL import ImageDraw
+        im = Image.new('RGB', (1280, 2772), 'white')
+        d = ImageDraw.Draw(im)
+        x, y = 640, 1800
+        # Full-resolution rectangles safely inside the face and torso bands.
+        d.rectangle((x-26, y-246, x+25, y-187), fill=(64,105,195))
+        d.rectangle((x-16, y-176, x+15, y-135), fill=(64,105,195))
+        im.save(self.job / '00.png')
+        b = (self.job / '00.png').read_bytes()
+        self.manifest['evidence'].update(bytes=len(b), sha256=hashlib.sha256(b).hexdigest())
+        self.write_manifest()
+        old = {'label': 'blue', 'status': 'visual_hint_not_confirmed'}
+        def recognize(im):
+            return [{'heartY': 1800, 'cells': [{'col': 3, 'clipped': False,
+                     'hearts': ['red'], 'species': old}]}]
+        r = v.review(self.job, 'roster', recognize, species_body_experiment=True)
+        cell = r['rows'][0]['cells'][0]
+        self.assertEqual(cell['species'], old)
+        self.assertEqual(cell['speciesBodyExperiment']['candidate'], 'blue')
+        self.assertFalse(cell['speciesBodyExperiment']['speciesVerified'])
+        self.assertFalse(r['automaticInventory'])
+
     def test_changed_png_rejected(self):
         path = self.job / '00.png'
         b = path.read_bytes()

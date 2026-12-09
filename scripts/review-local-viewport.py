@@ -31,7 +31,7 @@ def load_roster():
     spec.loader.exec_module(module)
     return module
 
-def review(folder, screen, recognize=None):
+def review(folder, screen, recognize=None, *, species_body_experiment=False):
     folder = Path(folder)
     require(screen in ('roster', 'seedlings', 'dex', 'unknown'),
             'Explicit visual screen review required')
@@ -76,7 +76,19 @@ def review(folder, screen, recognize=None):
         if recognize is None:
             recognize = load_roster().recognize
         with Image.open(BytesIO(raw)) as image:
-            rows = recognize(image.convert('RGB'))
+            rgb = image.convert('RGB')
+            rows = recognize(rgb)
+            if species_body_experiment:
+                spec = importlib.util.spec_from_file_location(
+                    'species_body', Path(__file__).with_name('species-body-evidence.py'))
+                body = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(body)
+                half = rgb.resize((640, 1386), Image.Resampling.BOX)
+                for row in rows:
+                    for cell in row['cells']:
+                        cell['speciesBodyExperiment'] = body.body_species(
+                            half, cell['col'], row['heartY'],
+                            cell_visible=cell.get('clipped') is False)
     report = {
         'schema': 'local-viewport-review-v1',
         'source': 'local_readonly_diagnostic',
@@ -111,6 +123,9 @@ if __name__ == '__main__':
     parser.add_argument('folder', type=Path)
     parser.add_argument('--screen', required=True,
                         choices=('roster', 'seedlings', 'dex', 'unknown'))
+    parser.add_argument('--species-body-experiment', action='store_true',
+                        help='Add unverified experimental body-color candidates; leave legacy hints unchanged')
     args = parser.parse_args()
-    result = review(args.folder, args.screen)
+    result = review(args.folder, args.screen,
+                    species_body_experiment=args.species_body_experiment)
     print(json.dumps({k: v for k, v in result.items() if k != 'rows'}))
