@@ -1,12 +1,22 @@
 # Phase 04 — inventory scan foundation
 
 ## Safety boundary
-- No phone access during archive replay, planning, diagnostics, or cloud report publication.
-- Explicit user approval is required for each live session. Never infer approval from an old endpoint or an existing job.
-- The live adapter reads only the current foreground package and screenshots. It does not connect/reconnect, navigate, tap, swipe, release, feed, plant, or fight.
-- A central database lease is required for live capture. The lease expires after five minutes and each capture checks it before and after the read. A lease is a coordination signal, not proof of a connected phone.
-- Private manifests, captures, connection requests, and tokens belong outside the repository. Use the existing private PIKMIN_AUDIT_DATABASE_URL configuration; never print or commit it. Both PC1 and PC2 can use the same scripts, but actual dual-PC operation still needs validation.
-- Archive replay never modifies inventory. Full inventory promotion is a separate reviewed operation using the existing audit upload dry-run workflow; do not promote based on this prototype.
+- No phone access during archive replay, planning, archived-image diagnostics, or cloud report publication.
+- Explicit user approval is required for each device session. Never infer approval from an old endpoint or an existing job.
+- Both capture adapters read only the current foreground package and screenshots. Neither connects/reconnects, navigates, taps, swipes, releases, feeds, plants, or fights.
+- Single-host local diagnostics use a local exclusive capture lock, require the operator to select only one active host, and do not connect to Neon or require a database credential. They never verify central lease ownership, cross-host exclusivity, a complete inventory, or persistent individual identity.
+- A central database lease remains required for the separate coordinated live scan adapter (`scan-capture.mjs`). The lease expires after five minutes and each coordinated capture checks it before and after the read. A lease is a coordination signal, not proof of a connected phone. Do not use local diagnostics to participate in or interfere with an active coordinated scan.
+- Private manifests, captures, connection requests, and tokens belong in access-restricted directories excluded from Git. The private PIKMIN_AUDIT_DATABASE_URL configuration is required only for cloud coordination/publication, not local diagnostics; never print or commit it.
+- Archive replay and local diagnostics never modify inventory. Full inventory promotion is a separate reviewed operation using the existing audit upload dry-run workflow; do not promote based on these prototypes.
+
+## Direct local viewport diagnostics (PC1 / PC2)
+The normal single-host workflow requires Node.js, Python/Pillow and an already connected ADB device. It requires no Neon credentials, PowerShell broker, cloud access, baseline, or separate database account. After explicit approval of the current host and endpoint, run from OpenChatX on that host:
+
+`node scripts/capture-local-viewport.mjs --host PC1 --account main --endpoint PRIVATE_IP:PORT --adb ABSOLUTE_ADB_PATH --consent`
+
+The CLI accepts the three existing account package identifiers via `--account main|c1|c2` and IPv4 private/Tailnet endpoints only. Select one host; do not run PC1 and PC2 scans concurrently. It serializes requests within the private local capture directory, verifies the expected foreground package before and after reading one 1280x2772 PNG, and saves hash-bound immutable evidence under `records/local-readonly-capture/local-UUID/`. Keep that directory access-restricted and excluded from Git. If the phone connection is stale, foreground differs, the screenshot is invalid, or a lock exists, stop and review. No automatic reconnect, retry, or stale-lock removal occurs.
+
+Review the captured screenshot visually first. Then run `python scripts/review-local-viewport.py PRIVATE_JOB_FOLDER --screen roster|seedlings|dex|unknown`, choosing the actual reviewed screen type. The script verifies the manifest, PNG bytes and hash, and runs the existing roster recognizer only for a reviewed roster screen. All detected rows and cells remain candidates. Other screens abstain; empty candidates do not imply zero inventory. Output is a separate immutable `local-viewport-review-v1` report. Neither local manifest nor review is a coordinated job, complete inventory, or authorization to publish or release. Local locking does not prevent another PC from independently capturing.
 
 ## Offline workflow (PC1 / PC2)
 Requires Node.js with project dependencies and Python with Pillow. Use the same archived source directory and its existing main-decor-roster, c1-decor-roster, c2-decor-roster folders.
@@ -23,7 +33,7 @@ Requires Node.js with project dependencies and Python with Pillow. Use the same 
 
 After the user approves the specific session, a separate operator must create a private claim request containing kind=claim, host=PC1 or PC2, jobId, mode, baseKey, revision, consent=true and a fresh 32-byte random hex token. Use the cloud command's explicit apply mode. Do not expose the token in logs or the dashboard. A second host must wait for release/expiry and obtain new approval. The data baseline must still match.
 
-The prototype `node scripts/scan-capture.mjs PRIVATE_CAPTURE_REQUEST.json` requires the approved manifest, cloud configuration, consent=true, host, jobId, token, account, endpoint, adb executable and jobFolder. It takes a single screenshot only if the expected package is foreground, the lease is valid, and the checkpoint is unchanged. Manually navigate to the correct next page. This adapter is not yet tested on POCO. Release the lease via a private request with kind=release, host, jobId, token.
+The prototype `node scripts/scan-capture.mjs PRIVATE_CAPTURE_REQUEST.json` requires the approved manifest, cloud configuration, consent=true, host, jobId, token, account, endpoint, adb executable and jobFolder. It takes a single screenshot only if the expected package is foreground, the lease is valid, and the checkpoint is unchanged. Manually navigate to the correct next page. The PC2 adapter was tested on POCO with a verified claim, competing-host rejection, heartbeat, captured PNG, release and unchanged inventory at revision 169. Release the lease via a private request with kind=release, host, jobId, token. For ordinary read-only single-host diagnostics, prefer the separate local viewport workflow above.
 
 ## Phase 04.3 — private feature review
 Requires Python with Pillow. Uses archived five-column 1280x2772 roster screenshots only.
