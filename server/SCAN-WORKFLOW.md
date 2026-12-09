@@ -26,6 +26,20 @@ For experimental body-color diagnostics on a newly reviewed roster capture, appe
 - `fullres-roster-overlap.py` is an experimental reviewer for two 1280x2772 images and their detected roster rows. It uses full-resolution pale-edge and dark-core text masks, a common registration per row, contiguous visible suffix/prefix geometry, and reciprocal rival rejection across all detected rows, including clipped rows. Only wholly clipped edge rows can be omitted from the candidate mapping. It requires at least two consecutive overlapping rows, each with four unique supporting cells. It never deduplicates inventory or verifies persistent identity. The older half-resolution reviewer is unchanged.
 - Real main-account calibration: one pair passed with 4+4 supporting cells; the repeated name/location column was excluded. Two other forward-oriented comparison pairs remained unresolved. Reverse and same-frame controls did not report forward overlap. These are same-cohort calibration results, not independent validation or a complete scan. The new tests cover positive synthetic alignment, clipped edges/interior gaps, rivals, unrelated rows, reversed direction, no progress, contradictory attributes and inadequate coverage. Private screenshot evidence and reports remain outside Git.
 
+## Resumable supervised roster coverage chain (experimental)
+After explicitly reviewing the top roster viewport and displayed total, run:
+
+`python scripts/review-roster-chain.py --start LOCAL_JOB_ID --total DISPLAYED_TOTAL --checkpoint SESSION-01 --top-reviewed`
+
+For each next approved Bridge scroll, capture and visually review the new viewport using the local capture/review commands above. Use the Bridge request identifier returned by its successful gesture response, then run:
+
+`python scripts/review-roster-chain.py --resume SESSION-01 --next NEXT_LOCAL_JOB_ID --gesture REQUEST_ID --total DISPLAYED_TOTAL --checkpoint SESSION-02`
+
+- One host and one account per chain; same manually reviewed sort scope and displayed total throughout. The script validates PNG, manifest and review hashes, replays the accepted prefix from source images and requires strict two-row overlap before accepting a new frame. Request IDs and displayed totals are operator-recorded evidence, not cryptographic proof of a gesture or actual inventory. Checkpoint JSON files are immutable and remain in the private `records/local-readonly-capture/chain-checkpoints` directory.
+- The accepted mapping tracks **temporary full-row screen positions**; repeated row observations do not inflate candidate slot coverage. Each accepted row has five visible cells. Uncertain individual matches remain unverified; this is not inventory deduplication. There is no bottom-of-list acceptance or support for the final short row yet.
+- An unresolved overlap, duplicate frame, changed total, incomplete interior row or invalid mapping produces a blocked checkpoint. Stop forward navigation. Never resume a blocked checkpoint; retain it and return to the last accepted checkpoint after visually confirming the current anchor or a valid alternative capture. Do not repeat a gesture simply because capture failed. A no-progress result does not prove the bottom.
+- PC1 real C2 validation: first frame at reviewed top, first scroll succeeded but ADB disconnected before capture. A same-endpoint read-only reconnect recovered the frame without repeating the gesture, and resumed the chain successfully. Two frames accepted, five complete-row observations, three provisional row positions (15 slots). The next scroll and one no-gesture recapture both failed strict overlap; the chain preserved the last accepted checkpoint. No actual inventory, release, or feed action was applied. Full-length, end-of-list and partial-row coverage remain unvalidated.
+
 ## Offline workflow (PC1 / PC2)
 Requires Node.js with project dependencies and Python with Pillow. Use the same archived source directory and its existing main-decor-roster, c1-decor-roster, c2-decor-roster folders.
 
