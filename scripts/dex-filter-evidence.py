@@ -60,6 +60,52 @@ def rgb_distance(x,y):return sqrt(sum((a-b)**2 for a,b in zip(x,y)))
 def swatch_rgb(im,x,y):
     p=im.load();return tuple(round(median([p[xx,yy][k] for yy in range(y-4,y+5) for xx in range(x-4,x+5)])) for k in range(3))
 
+def clipped_ice_chip(im,y,items,origin):
+    """Recognize the exposed interior of the eighth chip in decor-sort layout.
+
+    The center is behind the scroll rail. Never infer its presence from the
+    seven preceding chips alone. Use only the observed cyan interior to the
+    LEFT of the rail; the returned x is a safe interior point, not the center.
+    """
+    if origin!=255 or not 220<=y<=1215 or len(items)!=7:
+        return None
+    if [(v['species'],v['x']) for v in items]!=[(sp,round(255+53.3*i)) for i,sp in enumerate(COLORS[:7])]:
+        return None
+    px=im.load()
+    def cyan(p):
+        a,b,c=p
+        return b-a>=25 and c-a>=25 and b>=150 and abs(b-c)<=18
+    def med(x0,y0,x1,y1):
+        return tuple(round(median(px[x,yy][k] for x in range(x0,x1) for yy in range(y0,y1))) for k in range(3))
+    # Require a white separator, a filled interior, and narrowing at the top
+    # and bottom of the visible arc. Do not accept a cyan rectangle or rail.
+    if min(med(610,y-4,613,y+5))<248:
+        return None
+    if sum(cyan(px[x,yy]) for x in range(619,624) for yy in range(y-4,y+5))<42:
+        return None
+    widths=[sum(cyan(px[x,y+dy]) for x in range(614,626)) for dy in (-13,-8,0,8,13)]
+    if widths[2]<10 or widths[0]>=widths[2]-3 or widths[-1]>=widths[2]-3 or min(widths[1],widths[3])<4:
+        return None
+    rgb=med(619,y-4,624,y+5)
+    ranked=sorted((rgb_distance(rgb,col),mode) for mode,col in [('active',(135,221,229)),('faded',(188,234,238))])
+    distance,mode=ranked[0]
+    if distance>18 or ranked[1][0]-distance<15:
+        return None
+    shadow=sum(med(618,y+20,625,y+26))/3
+    # A selected chip casts a dark shadow. An unfiltered active chip can
+    # have no shadow, but only if every preceding chip is also unfiltered.
+    unfiltered=all(v['mode']=='active' and v['shadow']>=245 for v in items)
+    if mode=='active' and not (210<=shadow<235 or (unfiltered and shadow>=245)):
+        return None
+    if mode=='faded' and shadow<245:
+        return None
+    # The visible rail must be separate from the tap point.
+    rail=med(627,y-5,630,y+6)
+    if not (rail[2]-rail[0]>=14 and rail[2]-rail[1]>=12):
+        return None
+    return {'species':'ice','mode':mode,'shadow':round(shadow,1),'x':621,
+            'edgeEvidence':'decor_sort_visible_left_interior','centerX':628}
+
 def inspect_filter(im,divider_y):
     # Chips start at x=278 for friendship sort, 255 for decor sort.
     # Both layouts share the same divider-to-filter displacement.
@@ -81,6 +127,8 @@ def inspect_filter(im,divider_y):
             shadow=swatch_rgb(im,x,y+22)
             shadow_gray=sum(shadow)/3
             items.append({'species':sp,'mode':mode,'shadow':round(shadow_gray,1),'x':x})
+        edge=clipped_ice_chip(im,y,items,origin)
+        if edge is not None:items.append(edge)
         options.append(items)
     items=max(options,key=lambda s:len(s),default=[])
     if len(items)<3:return {'state':'unknown','selected':None,'visible':items}
@@ -123,7 +171,7 @@ def inspect_screen(im,anchors):
     # A title must appear above "我的皮克敏" before associating it with the list.
     if divider:
         titles=[x for x in titles if x['y']<divider['y']-30]
-    cats=set({'chefHat':'restaurant','macaron':'sweet','donut':'sweet','cup':'cafe','lure':'water'}[x['title']] for x in titles)
+    cats=set({'chefHat':'restaurant','macaron':'sweet','donut':'sweet','cup':'cafe','lure':'water','sticker':'roadside','coin':'roadside'}[x['title']] for x in titles)
     category=next(iter(cats)) if len(cats)==1 else None
     if not divider:return {'state':'no_owned_list_anchor','category':category,'titles':titles,'listedVisible':None,'filter':None,'rows':[],'exactVariant':None}
     filt=inspect_filter(im,divider['y'])
