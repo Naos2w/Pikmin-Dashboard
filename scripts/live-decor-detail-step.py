@@ -72,7 +72,7 @@ def verify_detail(im,bank,anchors,category):
             'Detail/list evidence conflict')
     return label
 
-def run(args):
+def run(args, *, expected_before=None):
     require(args.consent is True and f.endpoint_ok(args.endpoint),'Explicit consent and private endpoint required')
     require(args.adb.is_absolute() and args.adb.name.lower()=='adb.exe' and args.adb.is_file(),'Invalid ADB path')
     require(args.bridge.is_absolute() and args.bridge.name.lower()=='bridge.ps1' and args.bridge.is_file(),'Invalid Bridge path')
@@ -110,6 +110,8 @@ def run(args):
             return f.receipt(res.stdout)
         before,im=capture()
         cards=list_signature(im,anchors,args.category,args.species)
+        if expected_before is not None:
+            compare_lists(expected_before,cards)
         loc=(args.row,args.col);point=card_point(cards,loc)
         folder=ROOT/before['jobId']
         pending={'schema':'live-decor-detail-step-v1','status':'pending','before':before,
