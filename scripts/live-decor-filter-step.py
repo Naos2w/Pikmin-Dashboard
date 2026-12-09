@@ -18,7 +18,7 @@ spec=importlib.util.spec_from_file_location('review',Path(__file__).with_name('r
 r=importlib.util.module_from_spec(spec);spec.loader.exec_module(r)
 ROOT=r.ROOT
 PROJECT=Path(__file__).resolve().parent.parent
-CATEGORIES=('restaurant','cafe','sweet','water')
+CATEGORIES=('restaurant','cafe','sweet','water','roadside')
 def require(ok,msg):
     if not ok:raise ValueError(msg)
 def endpoint_ok(endpoint):
@@ -31,6 +31,14 @@ def endpoint_ok(endpoint):
                 ip in ipaddress.IPv4Network('100.64.0.0/10')) and bool(re.fullmatch(r'[1-9][0-9]{0,4}',port)) and int(port)<=65535
     except ValueError:return False
 
+def all_visible(screen):
+    fl=screen.get('filter') or {}
+    items=fl.get('visible') or []
+    return (fl.get('state')=='not_single_verified'
+            and fl.get('selected') is None
+            and [i['species'] for i in items]==list(r.d.COLORS)
+            and all(i.get('mode')=='active' and i.get('shadow',0)>=245 for i in items))
+
 def locate(screen,category,target):
     require(screen.get('category')==category and screen.get('state')=='owned_list_visible','Expected owned category is not visible')
     f=screen.get('filter') or {}
@@ -41,11 +49,21 @@ def locate(screen,category,target):
     require(len(items)>=3 and len({i['species'] for i in items})==len(items),'Missing or duplicate visible color chips')
     if f['state']=='not_single_verified':
         require(all(i['mode']=='active' for i in items),'Unverified mixed filter state')
+    clear=target=='all'
+    if clear:
+        if all_visible(screen):return None
+        require(f.get('state')=='single_visible'
+                and [i['species'] for i in items]==list(r.d.COLORS)
+                and f.get('selected') in r.d.COLORS,'Cannot verify all eight chips before clearing')
+        target=f['selected']
     matches=[i for i in items if i['species']==target]
     require(len(matches)==1,'Requested color not fully visible')
-    x=matches[0]['x'];y=screen['divider']['y']+99
-    require(type(x) is int and type(y) is int and 250<=x<=610 and 220<=y<=1215,'Color chip outside safe screen area')
-    if f.get('selected')==target:return None
+    item=matches[0];x=item['x'];y=screen['divider']['y']+99
+    interior=(target=='ice' and x==621 and item.get('centerX')==628
+              and item.get('edgeEvidence')=='decor_sort_visible_left_interior'
+              and [(i['species'],i['x']) for i in items]==[(sp,round(255+53.3*k)) for k,sp in enumerate(r.d.COLORS[:7])]+[('ice',621)])
+    require(type(x) is int and type(y) is int and (250<=x<=610 or interior) and 220<=y<=1215,'Color chip outside safe screen area')
+    if f.get('selected')==target and not clear:return None
     return (x*2,y*2)
 
 def receipt(output):
@@ -57,9 +75,13 @@ def receipt(output):
     return req
 
 def verify_after(screen,category,target):
-    require(screen.get('category')==category and screen.get('state')=='owned_list_visible'
-            and (screen.get('filter') or {}).get('state')=='single_visible'
-            and screen['filter']['selected']==target,'Requested color not independently verified; stop')
+    require(screen.get('category')==category and screen.get('state')=='owned_list_visible',
+            'Requested category not independently verified; stop')
+    if target=='all':
+        require(all_visible(screen),'All eight active chips not independently verified; stop')
+    else:
+        require((screen.get('filter') or {}).get('state')=='single_visible'
+                and screen['filter']['selected']==target,'Requested color not independently verified; stop')
     return True
 
 def run(args):
@@ -120,7 +142,7 @@ if __name__=='__main__':
     p.add_argument('--bridge',type=Path,required=True)
     p.add_argument('--anchors',type=Path,required=True)
     p.add_argument('--category',choices=CATEGORIES,required=True)
-    p.add_argument('--select',choices=r.d.COLORS,required=True)
+    p.add_argument('--select',choices=(*r.d.COLORS,'all'),required=True)
     p.add_argument('--consent',action='store_true')
     try:print(json.dumps(run(p.parse_args()),ensure_ascii=False))
     except (ValueError,KeyError,OSError,subprocess.SubprocessError) as exc:

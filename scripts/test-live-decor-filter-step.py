@@ -24,6 +24,36 @@ class Tests(unittest.TestCase):
                       {'filter':{'state':'selected_offscreen_or_unknown','visible':[]}}):
             q=screen();q.update(patch)
             with self.assertRaises(ValueError):s.locate(q,'sweet','yellow')
+    def test_clipped_ice_requires_evidence_and_all_preceding_chips(self):
+        q=screen();q['filter']['selected']='rock'
+        q['filter']['visible']=[{'species':sp,'mode':'active' if sp=='rock' else 'faded','x':round(255+53.3*i)} for i,sp in enumerate(s.r.d.COLORS[:7])]
+        item={'species':'ice','mode':'faded','x':621,'centerX':628,'edgeEvidence':'decor_sort_visible_left_interior'}
+        q['filter']['visible'].append(item)
+        self.assertEqual(s.locate(q,'sweet','ice'),(1242,2018))
+        for change in ('no_edge','missing_chip','wrong_point'):
+            bad=copy.deepcopy(q)
+            if change=='no_edge':bad['filter']['visible'][-1].pop('edgeEvidence')
+            if change=='missing_chip':bad['filter']['visible'].pop(1)
+            if change=='wrong_point':bad['filter']['visible'][-1]['x']=628
+            with self.assertRaises(ValueError):s.locate(bad,'sweet','ice')
+
+    def test_clear_requires_all_eight_and_selected_chip(self):
+        q=screen();q['category']='roadside';q['filter']['selected']='ice'
+        items=[{'species':sp,'mode':'faded','shadow':255,'x':round(255+53.3*i)} for i,sp in enumerate(s.r.d.COLORS[:7])]
+        items.append({'species':'ice','mode':'active','shadow':232,'x':621,
+                      'centerX':628,'edgeEvidence':'decor_sort_visible_left_interior'})
+        q['filter']['visible']=items
+        self.assertEqual(s.locate(q,'roadside','all'),(1242,2018))
+        missing=copy.deepcopy(q);missing['filter']['visible'].pop()
+        with self.assertRaises(ValueError):s.locate(missing,'roadside','all')
+        q['filter'].update(state='not_single_verified',selected=None)
+        for item in items:item.update(mode='active',shadow=255)
+        self.assertTrue(s.all_visible(q))
+        self.assertIsNone(s.locate(q,'roadside','all'))
+        self.assertTrue(s.verify_after(q,'roadside','all'))
+        items[-1]['shadow']=232
+        with self.assertRaises(ValueError):s.verify_after(q,'roadside','all')
+
     def test_unverified_mixed_state_stops(self):
         q=screen();q['filter']['state']='not_single_verified'
         with self.assertRaises(ValueError):s.locate(q,'sweet','yellow')

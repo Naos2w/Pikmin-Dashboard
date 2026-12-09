@@ -17,7 +17,7 @@ from PIL import Image
 
 ROOT=Path(__file__).resolve().parent.parent/'records'/'local-readonly-capture'
 PACKAGES={'main':'com.nianticlabs.pikmin','c1':'com.pikmin.c1','c2':'com.pikmin.c2'}
-TITLES={'chefHat','cup','macaron','donut','lure'}
+TITLES={'chefHat','cup','macaron','donut','lure','sticker','coin'}
 POLICY='live-decor-evidence-v1-experimental'
 
 def module(name,file):

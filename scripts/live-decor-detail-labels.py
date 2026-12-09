@@ -16,7 +16,11 @@ ROOT=r.ROOT
 POLICY='native-detail-label-evidence-v2'
 FAMILIES={'sweet':{'macaron':('macaron',),'donut':('donut',)},
           'restaurant':{'chefHat':('chefHat','chefHatRare')},
-          'cafe':{'cup':('cup','cupRare')}}
+          'cafe':{'cup':('cup','cupRare')},
+          # Do not infer sticker color or ordinary/rare coin from a shared label.
+          # Roadside anchors must be collected and visually reviewed in-game.
+          'roadside':{'sticker':('greenSticker','blueSticker','yellowSticker'),
+                      'coin':('coin','coinRare')}}
 def require(ok,msg):
     if not ok:raise ValueError(msg)
 
