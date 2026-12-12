@@ -7,6 +7,31 @@ const assert=(v,m,status)=>{if(!v)fail(m,status)};
 const clean=(x,max=120)=>typeof x==='string'?x.trim().slice(0,max):'';
 export const blankSeedDetails=()=>Object.fromEntries(ids.map(id=>[id,[]]));
 const stageValid=s=>s==='stored'||s==='planted';
+const species=['red','yellow','blue','purple','white','winged','rock','ice'];
+// Import only complete, source-bound smart snapshots into the derived ledger baseline.
+// These are snapshot-scoped record IDs, never permanent in-game IDs.
+export function smartSeedBaseline(snapshot,account,seedCapacity){
+ const a=snapshot.accounts[account],smart=snapshot.smartManagement;
+ if(smart?.schema!=='smart-inventory-v1'||(!smart.accounts?.[account]&&a.seedling))return null;
+ const s=smart.accounts?.[account];
+ assert(s&&Array.isArray(s.seedlings)&&Number.isInteger(s.stored)&&Number.isInteger(s.planted)&&s.stored>=0&&s.planted>=0&&s.stored<=seedCapacity&&s.seedlings.length===s.stored+s.planted&&Number.isFinite(Date.parse(s.observedAt)),'智慧花苗基準不完整。',409);
+ const buckets={stored:Array(8).fill(0),planted:Array(8).fill(0),gold:0,large:0,plantedGold:0,plantedLarge:0},items=[],seen=new Set();
+ for(const x of s.seedlings){
+  assert(typeof x.id==='string'&&/^[sg][1-9][0-9]*$/.test(x.id)&&!seen.has(x.id)&&typeof x.planted==='boolean'&&typeof x.ready==='boolean'&&(!x.ready||x.planted)&&x.id.startsWith(x.planted?'g':'s'),'智慧花苗身分或狀態不符。',409);
+  seen.add(x.id);
+  const stage=x.planted?'planted':'stored',gold=x.species==='gold',color=species.indexOf(x.species),type=gold?'gold':'normal';
+  assert(gold?x.category==='event'&&typeof x.series==='string'&&x.series.trim():color>=0&&isCatalogCategory(x.category),'智慧花苗來源或顏色無效。',409);
+  if(gold)buckets[x.planted?'plantedGold':'gold']++;else buckets[stage][color]++;
+  const checked=detail({category:x.category,series:gold?x.series:null,note:'歷史盤點 #'+x.id,knownColor:gold?null:color},type,gold?null:color);
+  items.push({id:'baseline-'+x.id,seedType:type,color:gold?null:color,stage,detail:checked,recordedAt:s.observedAt});
+ }
+ assert(items.filter(x=>x.stage==='stored').length===s.stored&&items.filter(x=>x.stage==='planted').length===s.planted,'智慧花苗分組數量不符。',409);
+ if(a.seedling){
+  const f=a.seedling;
+  assert(['stored','planted'].every(k=>Array.isArray(f[k])&&f[k].length===8&&f[k].every((n,i)=>n===buckets[k][i]))&&['gold','large','plantedGold','plantedLarge'].every(k=>(f[k]??0)===buckets[k]),'花苗數量與智慧盤點不一致。',409);
+ }
+ return {buckets,items};
+}
 export function seedBucketCount(a,type,color,stage){
  const f=a.seedling;if(!f)return 0;
  if(type==='normal')return f[stage]?.[color]??0;

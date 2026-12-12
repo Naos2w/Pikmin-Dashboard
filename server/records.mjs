@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
 import {ordinaryReleaseState,normalizeOrdinaryRelease} from './ordinary-release.mjs';
-import {blankSeedDetails,normalizeSeedAction,applySeedDetails,validateSeedDetails} from './seed-provenance.mjs';
+import {blankSeedDetails,normalizeSeedAction,applySeedDetails,validateSeedDetails,smartSeedBaseline} from './seed-provenance.mjs';
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, unlinkSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -90,19 +90,49 @@ function apply(a,marks,op,d){
   validateAccount(a,d);
   return true;
 }
+// Reuse the original ledger IDs after a newer verified census. Only complete,
+// source-bound seed chains recorded strictly after that census may cross baselines.
+// Older records and the original revision remain immutable.
+function carriedEvents(d,base,events){
+  const c=base.carryForward;
+  if(c===undefined)return [];
+  const prev=d.snapshots.at(-2);
+  assert(prev&&c&&c.fromBaseKey===baseKey(prev)&&Array.isArray(c.eventIds)&&new Set(c.eventIds).size===c.eventIds.length,'跨盤點紀錄來源不一致。',409);
+  const before=events.filter(e=>e.baseKey===c.fromBaseKey);
+  const undone=new Set(before.filter(e=>e.kind==='undo').map(e=>e.targetId));
+  const later=before.filter(e=>e.kind!=='undo'&&!undone.has(e.id)&&Date.parse(e.at)>Date.parse(base.at||base.date));
+  assert(later.length===c.eventIds.length&&later.every((e,i)=>e.id===c.eventIds[i]),'盤點後紀錄有差異，必須重新核對。',409);
+  const chains=new Map();
+  for(const e of later){
+    const observed=base.smartManagement?.accounts?.[e.account]?.observedAt;
+    assert(accountIds.includes(e.account)&&Number.isFinite(Date.parse(observed))&&Date.parse(e.at)>Date.parse(observed)&&['collect','plant','hatch'].includes(e.kind),'跨盤點操作須晚於皮克敏與花苗盤點。',409);
+    if(e.kind==='collect'){
+      assert(e.seedDetail&&e.seedType==='gold'&&e.seedDetail.category==='event','跨盤點花苗來源未確認。',409);
+      chains.set(e.id,{account:e.account,stage:'stored'});
+    }else{
+      const p=chains.get(e.seedId);
+      assert(p&&p.account===e.account&&e.seedType==='gold'&&((e.kind==='plant'&&p.stage==='stored')||(e.kind==='hatch'&&p.stage==='planted'&&e.source==='planted'&&e.currentEvent===true)),'跨盤點花苗鏈不完整。',409);
+      p.stage=e.kind==='plant'?'planted':'hatched';
+    }
+  }
+  assert([...chains.values()].every(x=>x.stage==='hatched'),'跨盤點花苗仍有未確認操作。',409);
+  return later;
+}
 export function project(d,events){
   assert(d.schemaVersion===1&&Array.isArray(d.snapshots)&&d.snapshots.length,'盤點資料格式不符。',500);
   const base=d.snapshots.at(-1), key=baseKey(base), current=structuredClone(base);
   const marks={main:[],c1:[],c2:[]};
   const seedDetails=blankSeedDetails();
-  const relevant=events.filter(e=>e.baseKey===key);
+  for(const id of accountIds){const imported=smartSeedBaseline(base,id,d.seedCapacity);if(imported){current.accounts[id].seedling=imported.buckets;seedDetails[id]=imported.items;validateAccount(current.accounts[id],d);validateSeedDetails(current.accounts[id],seedDetails[id]);}}
+  const carry=carriedEvents(d,base,events),carryIds=new Set(carry.map(e=>e.id));
+  const relevant=events.filter(e=>e.baseKey===key||carryIds.has(e.id));
   const undone=new Set(relevant.filter(e=>e.kind==='undo').map(e=>e.targetId));
   const active=relevant.filter(e=>e.kind!=='undo'&&!undone.has(e.id));
   for(const e of active){assert(accountIds.includes(e.account),'操作紀錄帳號不符。',500);const a=current.accounts[e.account];applySeedDetails(a,seedDetails[e.account],e);apply(a,marks[e.account],e,d);validateSeedDetails(a,seedDetails[e.account]);}
   const publicData=d.scanManager?.lease?{...d,scanManager:{...d.scanManager,lease:Object.fromEntries(Object.entries(d.scanManager.lease).filter(([k])=>k!=='tokenHash'))}}:d;
-  return {baseKey:key,revision:events.length,data:publicData,current,marks,seedDetails,activeIds:active.map(e=>e.id),ordinaryRelease:ordinaryReleaseState(d,events,current,key),
+  return {baseKey:key,revision:events.length,data:publicData,current,marks,seedDetails,smartChanges:Object.fromEntries(accountIds.map(id=>[id,active.filter(e=>e.account===id).map(e=>({id:e.id,kind:e.kind,color:e.color,seedId:e.seedId,decorResult:e.decorResult,currentEvent:e.currentEvent,hatchRecordId:e.hatchRecordId}))])),activeIds:active.map(e=>e.id),ordinaryRelease:ordinaryReleaseState(d,events,current,key),
     latestUndo:Object.fromEntries(accountIds.map(id=>[id,active.findLast(e=>e.account===id)?.id??null])),
-    history:events.slice(-300).reverse().map(e=>({...e,archived:e.baseKey!==key,undone:undone.has(e.id)}))};
+    history:events.slice(-300).reverse().map(e=>({...e,archived:e.baseKey!==key&&!carryIds.has(e.id),undone:undone.has(e.id)}))};
 }
 export function transact(d,events,body,now=new Date().toISOString()){
   const state=project(d,events);

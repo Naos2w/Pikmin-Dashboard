@@ -6,12 +6,16 @@ import './theme.css';
 import {ThemeProvider,ThemeControl} from './theme';
 import {SpeciesIcon} from './visual-icons';
 import {readAudit} from './ordinary-audit-model';
+import {FullCensusOverview,FullCensusInventory,type FullCensus} from './full-census';
+import {SmartInventory} from './smart-inventory';
+import {TodayWorkspace,CapacitySummary,WorkspaceIcon,type CollectionMode} from './workspace-v2';
+import {projectSmartAccount,type SmartManagement,type SmartProjection} from './smart-management.mjs';
 import {AuditOverview,ReleaseManagement} from './ordinary-audit';
 import {CatalogNeeds,DecorWorkspace,SeedInventory} from './catalog';
 import {ScanManager} from './scan-manager';
 import {DecorOverview} from './allocation';
 import {classify,ordinaryTargets,projectDecor,type DecorAccount,type DecorCandidate} from './allocation-model';
-import { ManualForm, RecordHistory, recordTime, type RecordAction, type SyncState } from './manual';
+import { ManualForm, RecordHistory, recordTime, type RecordAction, type RecordPrefill, type SyncState } from './manual';
 
 import {CloudGate,apiFetch,cloudBuild} from './cloud-auth';
 
@@ -27,10 +31,11 @@ const COLORS = [
 ];
 const ACCOUNTS = [{id:'main',name:'主帳號'},{id:'c1',name:'C1'},{id:'c2',name:'C2'}] as const;
 type ID = typeof ACCOUNTS[number]['id'];
+type Page='overview'|'decor'|'smart'|'collection'|'plan'|'release'|'history'|'scan';
 type Seedling = { stored: number[]; planted: number[]; gold: number; large: number; plantedGold?:number; plantedLarge?:number };
 type Candidate = DecorCandidate & {name:string;series:string;hearts:string};
 type Account = DecorAccount & {seedling?:Seedling;eventEstimate?:number[];releaseCandidates?:Candidate[]};
-type Snapshot = {date:string;at?:string;level:string;note:string;accounts:Record<ID,Account>};
+type Snapshot = {date:string;at?:string;level:string;note:string;accounts:Record<ID,Account>;fullCensus?:FullCensus;smartManagement?:SmartManagement};
 type Data = {schemaVersion:number;capacity:number;seedCapacity:number;targets:number[];eventTarget:number;reserve:number;lastAttempt:{at:string;status:string;detail:string;ordinaryVariantCensus?:unknown;ordinaryReleaseReview?:unknown;roadsideAudit?:unknown};snapshots:Snapshot[];scanManager?:unknown};
 const sum = (n:number[]) => n.reduce((a,b)=>a+b,0);
 const formatTime = (s:string) => s.slice(0,10).replaceAll('-','/')+(s.length>10?' '+s.slice(11,16):'');
@@ -41,9 +46,15 @@ const EVENTS = ['一般款（含無飾品）','9 月中秋、香腸','10 月萬�
 function Dot({i}:{i:number}){return <span className="color-name"><SpeciesIcon speciesIndex={i}/>{COLORS[i].label}</span>}
 function Section({title,desc,children}:{title:string;desc?:string;children:React.ReactNode}){return <section className="panel"><div className="section-heading"><h2>{title}</h2>{desc&&<p>{desc}</p>}</div>{children}</section>}
 function App(){
- const [data,setData]=useState<Data|null>(null),[error,setError]=useState(''),[tab,setTab]=useState<'overview'|'decor'|'plan'|'release'|'history'|'scan'>('overview'),[account,setAccount]=useState<ID>('main'),[date,setDate]=useState('latest');
+ const [data,setData]=useState<Data|null>(null),[error,setError]=useState(''),[tab,setTab]=useState<Page>('smart'),[account,setAccount]=useState<ID>('main'),[date,setDate]=useState('latest');
  const [sync,setSync]=useState<SyncState<Data,Snapshot>|null>(null),[online,setOnline]=useState(false),[busy,setBusy]=useState(false),[feedback,setFeedback]=useState(''),[syncError,setSyncError]=useState('');
  const syncRef=useRef<SyncState<Data,Snapshot>|null>(null), busyRef=useRef(false),seq=useRef(0);
+ const settingsRef=useRef<HTMLDetailsElement>(null);
+ const [collectionEntry,setCollectionEntry]=useState<{mode:CollectionMode;filter:string;serial:number}>({mode:'roster',filter:'grow',serial:0});
+ const [recordEntry,setRecordEntry]=useState<{prefill?:RecordPrefill;serial:number}>({serial:0});
+ function navigate(next:Page){setTab(next);setFeedback('');if(settingsRef.current)settingsRef.current.open=false;window.scrollTo({top:0,behavior:'instant'});}
+ function openCollection(mode:CollectionMode='roster',filter='all'){setCollectionEntry(x=>({mode,filter,serial:x.serial+1}));navigate('collection');}
+ function openRecord(prefill?:RecordPrefill){setRecordEntry(x=>({prefill,serial:x.serial+1}));navigate('plan');}
  function accept(s:SyncState<Data,Snapshot>){if(s.data.schemaVersion!==1||!s.current||!s.marks)throw new Error('同步資料格式不符');syncRef.current=s;setSync(s);setData(s.data);setOnline(true);setSyncError('');setError('');}
  async function submit(action:RecordAction){
   if(busyRef.current||!online||!syncRef.current||date!=='latest')return;
@@ -65,49 +76,74 @@ function App(){
  if(!data)return <main className="shell"><header><div className="brand"><span className="sprout">✳</span><div><h1>Pikmin Dashboard</h1><p>私人皮克敏管理</p></div></div><ThemeControl/></header><div className="panel">{error?'無法載入紀錄：'+error:'正在讀取紀錄…'} {error&&<button onClick={()=>void load(true)}>重新整理</button>}</div></main>;
  const latest=data.snapshots.at(-1)!;const base=date==='latest'?latest:(data.snapshots.find(s=>(s.at||s.date)===date)||latest);const old=date!=='latest';
  const live=!old&&sync?sync.current:base;const snap=!old&&sync?{...live,accounts:Object.fromEntries(ACCOUNTS.map(x=>[x.id,projectDecor(live.accounts[x.id],sync.marks[x.id])])) as Record<ID,Account>}:live;const a=snap.accounts[account];const decor=classify(a);const prev=data.snapshots[data.snapshots.indexOf(base)-1];
- const audit=!old?readAudit(data.lastAttempt,sync?.revision??null,latest.at||latest.date,sync?.ordinaryRelease):null;
+ const census=base.fullCensus?.schema==='full-decor-dashboard-v1'?base.fullCensus:null;
+ const originalSmart=census&&base.smartManagement?.schema==='smart-inventory-v1'?base.smartManagement:null;
+ const projections=Object.fromEntries(ACCOUNTS.map(({id})=>[id,!old&&sync&&originalSmart&&census&&sync.seedDetails?.[id]&&sync.smartChanges?.[id]?projectSmartAccount(originalSmart.accounts[id],census.accounts[id].families,sync.seedDetails[id],sync.smartChanges[id],live.accounts[id]):null])) as Record<ID,SmartProjection|null>;
+ const projection=projections[account];
+ const smart=originalSmart?{...originalSmart,accounts:Object.fromEntries(ACCOUNTS.map(({id})=>[id,projections[id]?.account??originalSmart.accounts[id]])) as SmartManagement['accounts']}:null;
+ const smartCensus=census?{...census,accounts:Object.fromEntries(ACCOUNTS.map(({id})=>[id,{...census.accounts[id],families:projections[id]?.families??census.accounts[id].families}])) as FullCensus['accounts']}:null;
+ const smartStale=old||!online||!projection||projection.collectionStale;
+ const smartKey=account+'|'+date+'|'+(!old&&sync?.smartChanges?.[account]?sync.smartChanges[account].map(x=>x.id).join(','):'baseline');
+ const audit=!census&&!old?readAudit(data.lastAttempt,sync?.revision??null,latest.at||latest.date,sync?.ordinaryRelease):null;
  const editable=!old&&online&&!!sync&&!busy;const marked=!old&&sync?sync.marks[account]:[];const candidateCount=a.releaseCandidates?.length??0;
  const lastUndo=!old&&sync?sync.latestUndo[account]:null;
  const undo=()=>{if(lastUndo)void submit({account,kind:'undo',targetId:lastUndo});};
  const releaseUndo=lastUndo&&sync?.history.some(e=>e.id===lastUndo&&e.kind==='ordinaryRelease'&&!e.undone&&!e.archived)?lastUndo:null;
- const accountSwitch=<div className="account-switch" aria-label="選擇帳號">{ACCOUNTS.map(x=><button className={account===x.id?'active':''} key={x.id} aria-pressed={account===x.id} onClick={()=>{setAccount(x.id);setFeedback('')}}>{x.name}</button>)}</div>;
+ const accountSwitch=<div className="account-switch" aria-label="選擇帳號">{ACCOUNTS.map(x=><button className={account===x.id?'active':''} key={x.id} aria-pressed={account===x.id} onClick={()=>{setAccount(x.id);setFeedback('');setRecordEntry(v=>({serial:v.serial+1}))}}>{x.name}</button>)}</div>;
  const detail=validCounts(a), seedlings=a.seedling&&validSeeds(a.seedling)?a.seedling:undefined;
  const seedItems=!old?(sync?.seedDetails?.[account]??[]):[];
- const needs=detail?data.targets.map((t,i)=>Math.max(deficit(t,a.counts![i]-(a.currentEventMinimum?.[i]??0)),decor.ordinary?deficit(ordinaryTargets.transition[i],decor.ordinary[i]):0)):null;
+ const needs=detail&&!census?data.targets.map((t,i)=>Math.max(deficit(t,a.counts![i]-(a.currentEventMinimum?.[i]??0)),decor.ordinary?deficit(ordinaryTargets.transition[i],decor.ordinary[i]):0)):null;
  const missing=needs&&seedlings?needs.map((n,i)=>Math.max(0,n-seedlings.stored[i]-seedlings.planted[i])):null;
- return <main className="shell">
- <header><div className="brand"><span className="sprout" aria-hidden="true">✳</span><div><h1>Pikmin Dashboard</h1><p>三個帳號 · 庫存、花苗與培養</p></div></div><div className="header-actions"><ThemeControl/><button className="refresh" onClick={()=>void load(true)}>↻ 更新資料</button></div></header>
- <div className="status"><span className="status-dot"/><div><strong>最近一次完整盤點 {formatTime(latest.at||latest.date)}</strong><p>{formatTime(data.lastAttempt.at)} · {data.lastAttempt.detail}</p></div></div>
+ const primaryView=tab==='smart'?'today':(['collection','decor','overview','release'].includes(tab)?'collection':'record');
+ const nav=(label:string)=><nav aria-label={label} className="v2-nav">{([{id:'today',label:'今天'},{id:'collection',label:'收藏'},{id:'record',label:'紀錄'}] as const).map(x=><button key={x.id} className={primaryView===x.id?'active':''} aria-pressed={primaryView===x.id} onClick={()=>x.id==='today'?navigate('smart'):x.id==='collection'?(smart?openCollection('roster','grow'):navigate('decor')):openRecord()}><WorkspaceIcon name={x.id}/><span>{x.label}</span></button>)}</nav>;
+ const seedStored=seedlings?sum(seedlings.stored)+seedlings.gold+seedlings.large:smart?smart.accounts[account].stored:null;
+ const seedPlanted=seedlings?sum(seedlings.planted)+(seedlings.plantedGold??0)+(seedlings.plantedLarge??0):smart?smart.accounts[account].planted:undefined;
+ return <main className="shell v2-shell">
+ <header className="v2-top"><div className="brand"><span className="v2-brand-mark"><WorkspaceIcon name="grow"/></span><div><h1>Pikmin</h1><p>收藏與培養助手 · 2.0</p></div></div><details className="v2-settings" ref={settingsRef}><summary aria-label="進階設定"><WorkspaceIcon name="settings"/><span>進階設定</span></summary><div className="v2-settings-panel">
+ <strong>進階工具</strong><ThemeControl/><button className="refresh" onClick={()=>{void load(true);if(settingsRef.current)settingsRef.current.open=false}}>↻ 更新資料</button>
+ <label className="select-label">盤點日期 <select value={date} onChange={e=>{setDate(e.target.value);setFeedback('');setRecordEntry(v=>({serial:v.serial+1}));if(settingsRef.current)settingsRef.current.open=false}}><option value="latest">{formatTime(latest.at||latest.date)}（目前狀態）</option>{[...data.snapshots].reverse().map(s=><option key={s.at||s.date} value={s.at||s.date}>{formatTime(s.at||s.date)}（原始快照）</option>)}</select></label>
+ <button className="refresh" onClick={()=>openCollection('batch')}>替換試算與容量緩衝 →</button><button className="refresh" onClick={()=>navigate('overview')}>三帳號庫存總覽 →</button><button className="refresh" onClick={()=>navigate('scan')}>盤點管理 →</button>
+ <p className="footnote">最近完整盤點：{formatTime(latest.at||latest.date)}<br/>{formatTime(data.lastAttempt.at)} · {data.lastAttempt.detail}</p></div></details></header>
+ <div className="v2-workspace"><aside className="v2-sidebar"><p className="v2-side-label">管理</p>{nav('桌面主要功能')}<p className="v2-side-note">簡單管理收藏。<br/>所有紀錄以遊戲實際結果為準。</p></aside>
+ <div className="v2-main"><div className="v2-accountbar">{accountSwitch}<span className={'v2-sync '+(online?'':'offline')} role="status"><i/>{old?'歷史快照':online?'手動紀錄已同步':'紀錄服務離線'}{!old&&sync?' · '+sync.activeIds.length+' 筆操作':''}</span></div>
+ <CapacitySummary total={a.total} capacity={data.capacity} stored={seedStored} seedCapacity={data.seedCapacity} planted={seedPlanted} ready={smart?.accounts[account].ready}/>
  {error&&<div className="notice">更新失敗：{error}。目前保留上次讀取的資料。</div>}
- <div className={'record-sync '+(online?'is-online':'is-offline')} role="status"><span>{online?'● 手動紀錄已連線，跨裝置同步':'● '+(syncError||'正在連線…')}</span>{!old&&sync&&<span>盤點後有效操作 {sync.activeIds.length} 筆</span>}</div>
+ {!online&&<p className="notice">{syncError||'紀錄服務暫時離線，僅可查看資料。'}</p>}
  {feedback&&<p className="notice" role="status">{feedback}</p>}
- <nav aria-label="管理頁面" className="tabs">{([['overview','庫存總覽'],['decor','飾品管理'],['plan','培養管理'],['release','放生管理'],['history','歷史紀錄'],['scan','盤點管理']] as const).map(([id,label])=><button key={id} className={tab===id?'active':''} aria-pressed={tab===id} onClick={()=>{setTab(id);setFeedback('')}}>{label}{id==='release'&&<span className="tab-count">{audit?audit.census.totals.nonfavoriteCandidates:ACCOUNTS.reduce((n,x)=>n+(snap.accounts[x.id].releaseCandidates?.length??0)-(!old?(sync?.marks[x.id].length??0):0),0)}</span>}</button>)}</nav>
- <div className="toolbar"><div><h2>{tab==='overview'?'三帳號總覽':tab==='decor'?'逐款飾品管理':tab==='plan'?'培養計畫':tab==='release'?'放生候選與紀錄':tab==='scan'?'盤點任務與差異核對':'歷史盤點紀錄'}</h2><p>逐款收藏 · 友好度 · 活動與容量</p></div><label className="select-label">盤點日期 <select value={date} onChange={e=>{setDate(e.target.value);setFeedback('')}}><option value="latest">{formatTime(latest.at||latest.date)}（目前狀態）</option>{[...data.snapshots].reverse().map(s=><option key={s.at||s.date} value={s.at||s.date}>{formatTime(s.at||s.date)}（原始快照）</option>)}</select></label></div>
- {old?<div className="notice">目前查看原始盤點快照，僅供查閱。</div>:<p className="footnote view-note">目前狀態＝最近盤點＋你已儲存的手動操作，尚未重新向遊戲核實。</p>}
+ {old&&<div className="notice">目前查看原始盤點快照，僅供查閱。 <button className="audit-link" onClick={()=>{setDate('latest');setFeedback('')}}>回到目前狀態</button></div>}
+ {primaryView==='collection'&&<><div className="v2-page-title"><div><h2>我的收藏</h2><p>查詢完整個體、花苗、缺款與重複飾品。</p></div></div><div className="v2-subnav" role="group" aria-label="收藏工具">{([['collection','智慧清單'],['decor','飾品圖鑑'],['release','詳細整理'],['overview','庫存總覽']] as const).map(([id,label])=><button key={id} className={tab===id?'active':''} aria-pressed={tab===id} onClick={()=>id==='collection'?openCollection('roster','grow'):navigate(id)}>{label}</button>)}</div>{census&&!old&&sync?.activeIds.length&&<p className="notice">原始逐款盤點仍保留歷史狀態，智慧清單依已確認紀錄重算。</p>}</>}
+ {primaryView==='record'&&<><div className="v2-page-title"><div><h2>操作紀錄</h2><p>完成遊戲操作後才登記。</p></div></div><div className="v2-subnav" role="group" aria-label="紀錄工具">{([['plan','登記進度'],['history','歷史紀錄'],['scan','盤點管理']] as const).map(([id,label])=><button key={id} className={tab===id?'active':''} aria-pressed={tab===id} onClick={()=>id==='plan'?openRecord():navigate(id)}>{label}</button>)}</div></>}
  {tab==='overview'&&<>
+ {smart&&<section className="panel audit-panel"><div className="audit-heading"><div><h2>智慧庫存整理</h2><p>依新花苗的收藏價值安排替換，保護滿心及唯一款。</p></div></div><div className="audit-metrics">{[['花苗總數',Object.values(smart.accounts).reduce((n,v)=>n+v.stored+v.planted,0)],['優先培養',Object.values(smart.accounts).reduce((n,v)=>n+v.roster.filter(x=>x.decision==='grow').length,0)],['歷史優先整理',Object.values(smart.accounts).reduce((n,v)=>n+v.candidates.filter(x=>x.tier==='primary').length,0)],['歷史備選',Object.values(smart.accounts).reduce((n,v)=>n+v.candidates.filter(x=>x.tier==='reserve').length,0)]].map(([label,n])=><div key={label} className="audit-metric"><span>{label}</span><strong>{n}</strong></div>)}</div><button className="refresh" onClick={()=>setTab('smart')}>開啟智慧整理 →</button><p className="footnote">花苗盤點 {smart.seedCaptureDate}；友好度為 {smart.rosterCaptureDate} 截圖，試算不會操作遊戲。</p></section>}
+ {census&&<FullCensusOverview census={census} onDecor={id=>{setAccount(id);setTab('decor')}} onRelease={id=>{setAccount(id);setTab('release')}}/>}
  {audit&&<AuditOverview view={audit} capacity={data.capacity} projectedTotals={Object.fromEntries(ACCOUNTS.map(x=>[x.id,snap.accounts[x.id].total])) as Record<ID,number>} onDecor={id=>{setAccount(id);setTab('decor')}} onRelease={id=>{setAccount(id);setTab('release')}}/>}
  {audit&&<p className="footnote view-note">以下為舊完整快照與後續手動紀錄的推算；逐款盤點與已登記放生數字以上方區塊為準。</p>}
-  <div className="account-grid">{ACCOUNTS.map(x=>{const k=snap.accounts[x.id],delta=prev?k.total-prev.accounts[x.id].total:null;return <article className="account" key={x.id}><div className="account-top"><span>{x.name}</span><span className="small">{delta!==null?(delta>0?'＋':'')+delta+' 隻':'—'}</span></div><div className="big">{k.total}<span> / {data.capacity}</span></div><div className="track"><i style={{width:Math.min(100,k.total/data.capacity*100)+'%'}}/></div><div className="account-foot"><span>剩餘 {data.capacity-k.total} 格</span><span>{k.seedling?sum(k.seedling.stored)+k.seedling.gold+k.seedling.large+'/'+data.seedCapacity+' 花苗':'花苗未盤點'}</span></div><div className="account-links"><button className="detail-link" onClick={()=>{setAccount(x.id);setTab('plan')}}>培養管理 →</button><button className="detail-link release-link" onClick={()=>{setAccount(x.id);setTab('release')}}>{audit?'查看新版放生候選':`待放生 ${(k.releaseCandidates?.length??0)-(!old?(sync?.marks[x.id].length??0):0)} 隻`} →</button></div></article>})}</div>
-  <DecorOverview accounts={snap.accounts} capacity={data.capacity} allowVerified={true}/>
+  <div className="account-grid">{ACCOUNTS.map(x=>{const k=snap.accounts[x.id],delta=prev?k.total-prev.accounts[x.id].total:null;return <article className="account" key={x.id}><div className="account-top"><span>{x.name}</span><span className="small">{delta!==null?(delta>0?'＋':'')+delta+' 隻':'—'}</span></div><div className="big">{k.total}<span> / {data.capacity}</span></div><div className="track"><i style={{width:Math.min(100,k.total/data.capacity*100)+'%'}}/></div><div className="account-foot"><span>剩餘 {data.capacity-k.total} 格</span><span>{k.seedling?sum(k.seedling.stored)+k.seedling.gold+k.seedling.large+'/'+data.seedCapacity+' 花苗'+(old||!online?'（歷史）':'（已登記）'):smart?smart.accounts[x.id].stored+'/'+data.seedCapacity+' 花苗（歷史）':'花苗未盤點'}</span></div><div className="account-links"><button className="detail-link" onClick={()=>{setAccount(x.id);setTab(smart?'smart':'plan')}}>培養管理 →</button><button className="detail-link release-link" onClick={()=>{setAccount(x.id);setTab('release')}}>{census?'查看重複候選':audit?'查看新版放生候選':`待放生 ${(k.releaseCandidates?.length??0)-(!old?(sync?.marks[x.id].length??0):0)} 隻`} →</button></div></article>})}</div>
+  {!census&&<DecorOverview accounts={snap.accounts} capacity={data.capacity} allowVerified={true}/>}
   <Section title="八色庫存比較" desc="以下為所有已孵化個體（含活動款），不是已完成的常駐滿金心數量。"><div className="table-wrap"><table><thead><tr><th>種類</th><th>常駐目標</th>{ACCOUNTS.map(x=><th key={x.id}>{x.name}</th>)}</tr></thead><tbody>{COLORS.map((c,i)=><tr key={c.label}><td><Dot i={i}/></td><td>{data.targets[i]}</td>{ACCOUNTS.map(x=>{const k=snap.accounts[x.id];const n=validCounts(k)?k.counts![i]:null;const d=n===null?null:n-data.targets[i];return <td key={x.id}><span className="number">{n??'—'}</span>{d!==null&&<span className={'diff '+(d<0?'negative':d>0?'surplus':'neutral')}>{d>0?'+'+d:d===0?'達標':d}</span>}</td>})}</tr>)}</tbody><tfoot><tr><td>總計</td><td>{sum(data.targets)}</td>{ACCOUNTS.map(x=><td key={x.id}>{snap.accounts[x.id].total}</td>)}</tr></tfoot></table></div><p className="footnote">{snap.note}</p></Section>
 
  </>}
- {tab==='decor'&&<>{accountSwitch}<DecorWorkspace key={account+'|'+date} view={audit} account={account}/></>}
+ {tab==='smart'&&(smart&&smartCensus?<TodayWorkspace a={smart.accounts[account]} families={smartCensus.accounts[account].families} projection={projection} stale={smartStale} editable={editable} total={a.total} capacity={data.capacity} seedCapacity={data.seedCapacity} items={seedItems} onCollection={openCollection} onRecord={openRecord}/>:<section className="panel"><h2>今天要做什麼</h2><p className="footnote">此快照尚無智慧整理資料。可查看原有收藏或切換至最新盤點。</p><div className="v2-subnav"><button onClick={()=>navigate('decor')}>查看收藏</button><button onClick={()=>setDate('latest')}>回到目前狀態</button></div></section>)}
+ {tab==='collection'&&(smart&&smartCensus?<SmartInventory key={smartKey+'|'+collectionEntry.serial} data={smart} census={smartCensus} account={account} capacity={data.capacity} seedCapacity={data.seedCapacity} currentTotal={a.total} stale={smartStale} projection={projection} initialMode={collectionEntry.mode} initialFilter={collectionEntry.filter} collectionOnly/>:<section className="panel"><p>此快照沒有智慧清單，請查看原始圖鑑。</p><button className="refresh" onClick={()=>navigate('decor')}>飾品圖鑑 →</button></section>)}
+ {tab==='decor'&&<>{census?<FullCensusInventory key={account+'|'+date} census={census} account={account}/>:<DecorWorkspace key={account+'|'+date} view={audit} account={account}/>}</>}
  {tab==='plan'&&<>
-  {accountSwitch}
-  <CatalogNeeds view={audit} account={account} onOpen={()=>setTab('decor')}/>
-  {audit&&<p className="footnote view-note">下方為原有八色與花苗手動紀錄，與精確款式收集需求分開。</p>}
+  {smart&&<p className="footnote view-note">可登記取得、種植、拔起及有來源紀錄的孵化個體完成飾品。原始盤點個體的放生、培養完成仍需核對身分或重新盤點。</p>}
+  <Section title="記錄培養進度" desc="在遊戲完成取得、種植或拔起後，再登記一株。這裡只更新管理網站，不會操作遊戲。"><ManualForm key={account+'|'+date+'|'+recordEntry.serial} prefill={recordEntry.prefill} account={account} items={seedItems} seeds={seedlings} total={a.total} capacity={data.capacity} seedCapacity={data.seedCapacity} disabled={!editable} onRecord={action=>void submit(action)}/><div className="undo-row"><button className="refresh" disabled={!editable||!lastUndo} onClick={undo}>復原此帳號最近一筆</button></div></Section>
+  <Section title="本帳號最近操作"><RecordHistory entries={(sync?.history??[]).filter(e=>e.account===account).slice(0,8)}/><button className="refresh" onClick={()=>navigate('history')}>查看完整紀錄 →</button></Section>
+  <details className="v2-record-extra" open={seedItems.some(x=>x.stage==='hatched'&&x.result?.status==='unadorned')}><summary>花苗履歷與培養完成紀錄</summary><SeedInventory key={account+'|'+date} view={audit} account={account} seeds={seedlings} items={seedItems} editable={editable} onRecord={action=>void submit(action)}/></details>
+  <details className="v2-record-extra"><summary>進階培養缺額與歷史統計</summary>
+  {census?<FullCensusInventory key={account+'|'+date} census={census} account={account} initialMode="missing"/>:<CatalogNeeds view={audit} account={account} onOpen={()=>navigate('decor')}/>}
   <div className="plan-grid"><div className="metric"><span>現有庫存</span><strong>{a.total}<small>/{data.capacity}</small></strong></div><div className="metric"><span>尚須孵化（最低）</span><strong>{needs?sum(needs):'—'}<small> 隻</small></strong></div><div className="metric"><span>需再取得（最低）</span><strong>{missing?sum(missing):'—'}<small> 株</small></strong></div></div>
-  <Section title="記錄培養進度" desc="在遊戲完成取得、種植或拔起後，再登記一株。這裡只更新管理網站，不會操作遊戲。"><ManualForm key={account+'|'+date} account={account} items={seedItems} seeds={seedlings} total={a.total} capacity={data.capacity} seedCapacity={data.seedCapacity} disabled={!editable} onRecord={action=>void submit(action)}/><div className="undo-row"><button className="refresh" disabled={!editable||!lastUndo} onClick={undo}>復原此帳號最近一筆</button></div></Section>
-  <SeedInventory key={account+'|'+date} view={audit} account={account} seeds={seedlings} items={seedItems} editable={editable} onRecord={action=>void submit(action)}/>
   <Section title="花苗與培養缺額" desc={decor.exact?"一般款過渡期缺額與常駐同色缺額取較大值，不重複計算。已取得＝未種植；未知顏色花苗不扣入缺額。":"常駐基本數量缺額下限；一般款分類待核對。已取得＝未種植；未知顏色花苗不扣入缺額。"}>
   {!needs||!seedlings?<p className="notice">這一天沒有完整花苗與種類資料，不能計算缺額。</p>:<><div className="table-wrap"><table className="seed-table"><thead><tr><th>種類</th><th>尚須</th><th>已取得</th><th>已種植</th><th>扣掉已種植</th><th>需再取得</th></tr></thead><tbody>{COLORS.map((c,i)=><tr key={c.label}><td><Dot i={i}/></td><td>{needs[i]}</td><td>{seedlings.stored[i]}</td><td>{seedlings.planted[i]}</td><td>{Math.max(0,needs[i]-seedlings.planted[i])}</td><td className={missing![i]>0?'negative':''}>{missing![i]}</td></tr>)}</tbody><tfoot><tr><td>合計</td><td>{sum(needs)}</td><td>{sum(seedlings.stored)}</td><td>{sum(seedlings.planted)}</td><td>{sum(needs.map((v,i)=>Math.max(0,v-seedlings.planted[i])))}</td><td>{sum(missing!)}</td></tr></tfoot></table></div><div className="seed-extra"><span>金色花苗（未種） <b>{seedlings.gold}</b></span>{seedlings.plantedGold!==undefined&&<span>金色已種 <b>{seedlings.plantedGold}</b></span>}<span>大花苗（未種） <b>{seedlings.large}</b></span>{seedlings.plantedLarge!==undefined&&<span>大花苗已種 <b>{seedlings.plantedLarge}</b></span>}<span>未種植容量 <b>{sum(seedlings.stored)+seedlings.gold+seedlings.large}/{data.seedCapacity}</b></span></div><p className="footnote">{decor.exact?'已依一般款過渡目標與常駐同色目標計算，不等於精確飾品缺款。':a.currentEventMinimum?'最低缺額已扣除可辨識的當期活動款，完整活動分類仍待核實；實際常駐缺額可能增加。':'最低缺額以全色總數估算；當期活動若獨立保留，實際常駐缺額可能增加。'}已種植的超額花苗孵化仍須預留空間。</p></>}
   </Section>
-  <Section title="活動飾品" desc="先保留當期活動與高愛心舊活動；依款式、友好度與預留空間逐步整理。">{a.eventEstimate&&sum(a.eventEstimate)===a.total?<><div className="table-wrap"><table><thead><tr><th>系列</th><th>外觀估算數量</th></tr></thead><tbody>{EVENTS.map((n,i)=><tr key={n}><td>{n}</td><td>{a.eventEstimate![i]}</td></tr>)}</tbody></table></div><p className="footnote">此為歷史截圖外觀估算，非逐隻確認的活動或愛心統計。12 月當期活動的精確數量尚未核實。</p></>:<p>{a.currentEventMinimum?'已辨識當期活動款至少 '+sum(a.currentEventMinimum)+' 隻（非完整分類）。':'此快照未記錄活動分類。'}</p>}</Section>
-  <div className="panel"><button className="detail-link" onClick={()=>setTab('release')}>查看放生管理（{audit?'非最愛候選 '+audit.census.accounts[account].nonfavoriteCandidates:'尚有 '+(candidateCount-marked.length)} 隻）→</button></div>
+  {!census&&<Section title="活動飾品" desc="先保留當期活動與高愛心舊活動；依款式、友好度與預留空間逐步整理。">{a.eventEstimate&&sum(a.eventEstimate)===a.total?<><div className="table-wrap"><table><thead><tr><th>系列</th><th>外觀估算數量</th></tr></thead><tbody>{EVENTS.map((n,i)=><tr key={n}><td>{n}</td><td>{a.eventEstimate![i]}</td></tr>)}</tbody></table></div><p className="footnote">此為歷史截圖外觀估算，非逐隻確認的活動或愛心統計。12 月當期活動的精確數量尚未核實。</p></>:<p>{a.currentEventMinimum?'已辨識當期活動款至少 '+sum(a.currentEventMinimum)+' 隻（非完整分類）。':'此快照未記錄活動分類。'}</p>}</Section>}
+  </details>
+  <div className="panel"><button className="detail-link" onClick={()=>navigate('release')}>查看放生管理（{census?'僅重複候選組，尚無核准個體':audit?'非最愛候選 '+audit.census.accounts[account].nonfavoriteCandidates+' 隻':'尚有 '+(candidateCount-marked.length)+' 隻'}）→</button></div>
  </>}
  {tab==='release'&&<>
-  {accountSwitch}
+  {smart&&smartCensus&&<SmartInventory key={smartKey+'|release'} data={smart} census={smartCensus} account={account} capacity={data.capacity} seedCapacity={data.seedCapacity} currentTotal={a.total} stale={smartStale} projection={projection} initialMode="release" collectionOnly/>}
+  {census?<FullCensusInventory key={account+'|'+date} census={census} account={account} initialMode="duplicates" release/>:<>
   {audit&&<ReleaseManagement key={account} view={audit} account={account} capacity={data.capacity} reserve={data.reserve} editable={editable} onRecord={(auditId,candidateId)=>void submit({account,kind:'ordinaryRelease',auditId,candidateId,confirmed:true})} undoId={releaseUndo} onUndo={undo}/>}
   {audit&&<p className="footnote view-note">以下為舊快照的放生紀錄，只供核對；不使用舊索引標記新版候選。</p>}
   <div className="plan-grid"><div className="metric"><span>候選數量</span><strong>{candidateCount}<small> 隻</small></strong></div><div className="metric"><span>已標記放生</span><strong>{marked.length}<small> 隻</small></strong></div><div className="metric"><span>剩餘容量</span><strong>{data.capacity-a.total}<small> 格</small></strong></div></div>
@@ -117,14 +153,17 @@ function App(){
    {candidateCount>0?<div className="candidate-list">{a.releaseCandidates!.map((r,i)=><label className={'candidate record-candidate '+(marked.includes(i)?'is-done':'')} key={i}><input type="checkbox" aria-label={'已放生 '+r.name} checked={marked.includes(i)} disabled={!editable||!!audit} onChange={e=>void submit({account,kind:'release',candidate:i,marked:e.target.checked})}/><Dot i={r.color}/><div><strong>{r.name}</strong><p>{r.series} · {r.hearts}</p></div><span className="record-label">{marked.includes(i)?'已放生':'待確認'}</span></label>)}</div>:<p>此快照無放生候選紀錄。</p>}
    <div className="undo-row"><button className="refresh" disabled={!editable||!lastUndo} onClick={undo}>復原此帳號最近一筆</button></div><p className="footnote">勾選後同步扣除該種類數量與總庫存；只修改手動紀錄，不直接操作遊戲。</p>
   </Section>
+  </>}
  </>}
  {tab==='scan'&&<ScanManager manager={data.scanManager} revision={sync?.revision??null} lastSnapshotAt={latest.at||latest.date}/>}
  {tab==='history'&&<>
-  <Section title="手動操作紀錄" desc="每筆操作保留時間、帳號與內容。新盤點以遊戲實際庫存為準，舊快照的手動紀錄保留，但不重複計算。"><RecordHistory entries={sync?.history??[]}/>{!online&&<p className="footnote">同步服務離線，紀錄可能不完整。</p>}</Section>
+  <Section title="手動操作紀錄" desc="每筆操作保留時間、帳號與內容。新盤點以遊戲實際庫存為準，舊快照的手動紀錄保留，但不重複計算。"><RecordHistory entries={(sync?.history??[]).filter(e=>e.account===account)}/>{!online&&<p className="footnote">同步服務離線，紀錄可能不完整。</p>}</Section>
   <Section title="庫存趨勢" desc="每次盤點保留獨立快照；未完成的盤點不覆蓋前次紀錄。"><div className="table-wrap"><table><thead><tr><th>日期</th>{ACCOUNTS.map(x=><th key={x.id}>{x.name}</th>)}<th>總計</th></tr></thead><tbody>{[...data.snapshots].reverse().map(s=><tr key={s.at||s.date}><td><button className="date-link" onClick={()=>{setDate(s.at||s.date);setTab('overview')}}>{formatTime(s.at||s.date)}</button></td>{ACCOUNTS.map(x=><td key={x.id}>{s.accounts[x.id].total}</td>)}<td>{sum(ACCOUNTS.map(x=>s.accounts[x.id].total))}</td></tr>)}</tbody></table></div></Section>
   <Section title="快照詳細資料" desc={formatTime(snap.at||snap.date)}><p>{snap.note}</p><div className="history-accounts">{ACCOUNTS.map(x=><div key={x.id}><strong>{x.name}</strong><span>{snap.accounts[x.id].counts?(validCounts(snap.accounts[x.id])?'八色合計一致':'八色數量不一致'):'僅總數'}</span></div>)}</div></Section>
  </>}
- <footer>{cloudBuild?'私人雲端網站 · Neon 歷史快照與手動紀錄':'私人 Tailscale 網站 · JSON 歷史快照與手動紀錄'} · 不控制遊戲。</footer>
+ <details className="v2-provenance"><summary>資料基準與安全規則</summary><p>最近完整盤點 {formatTime(latest.at||latest.date)}；花苗 {smart?.accounts[account].observedAt?.slice(0,16).replace('T',' ')??'待盤點'}。目前狀態為盤點加手動紀錄，不是即時遊戲辨識。</p><p>保護唯一款、難取得飾品、滿心與未核實個體；不以最愛標記判定去留。盤點序號不是永久遊戲 ID；所有整理建議皆須在遊戲重新核對。</p>{projection&&<p>本帳號有效操作 {projection.changeCount} 筆；確認新增普通飾品 {projection.confirmedAdditions} 隻；孵化結果未確認 {projection.unresolvedHatches} 隻；來源未辨識花苗 {projection.unknownSeeds} 株。</p>}</details>
+ <footer>{cloudBuild?'私人雲端網站 · Neon 歷史快照與手動紀錄':'私人 Tailscale 網站 · JSON 歷史快照與手動紀錄'} · 不控制遊戲。</footer></div></div>
+ <div className="v2-mobile-nav">{nav('手機主要功能')}</div>
  </main>
 }
 createRoot(document.getElementById('root')!).render(<ThemeProvider>{cloudBuild?<CloudGate><App/></CloudGate>:<App/>}</ThemeProvider>);

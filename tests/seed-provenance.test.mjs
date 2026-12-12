@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {demo} from './fixtures/demo.mjs';
 import {project,transact} from '../server/records.mjs';
 import {CATALOG,CATEGORIES,isCatalogVariant} from '../src/decor-catalog.mjs';
+import {projectSmartAccount} from '../src/smart-management.mjs';
 const step=(d,events,id,action)=>{const s=project(d,events);return transact(d,events,{requestId:'phase03-test-'+id,baseKey:s.baseKey,revision:s.revision,action});};
 const collect={account:'main',kind:'collect',seedType:'normal',color:0,seedDetail:{category:'restaurant',series:'chefHat',knownColor:0}};
 test('reference catalog has unique exact keys; distinct roadside variants and rare upgrades, and species restrictions',()=>{
@@ -54,4 +55,68 @@ test('manual source labels are archived on new full snapshot and never double-co
  const snap=structuredClone(n.state.current);snap.at='2026-12-09T00:00:00+08:00';snap.date='2026-12-09';next.snapshots.push(snap);next.lastAttempt={at:snap.at,status:'complete',detail:'New inventory'};
  const s=project(next,n.events);
  assert.equal(s.current.accounts.main.seedling.stored[0],1);assert.equal(s.seedDetails.main.length,0);assert.equal(s.history[0].archived,true);
+});
+function smartDemo(){
+ const d=structuredClone(demo),s=d.snapshots.at(-1);
+ delete s.accounts.main.seedling;
+ const a={rosterTotal:s.accounts.main.total,observedAt:'2026-12-11T00:45:00+08:00',stored:1,planted:0,ready:0,seedlings:[{id:'s1',ordinal:1,species:'red',category:'restaurant',series:null,ready:false,planted:false,difficulty:'B',status:'allMissing'}],roster:[],candidates:[],missing:[],plannedIds:['s1']};
+ s.smartManagement={schema:'smart-inventory-v1',accounts:{main:a}};
+ return {d,s,a};
+}
+test('smart seed baseline creates no events and is replayed once; original snapshot immutable',()=>{
+ const {d,s}=smartDemo(),before=JSON.stringify(d);
+ const initial=project(d,[]);
+ assert.equal(initial.current.accounts.main.seedling.stored[0],1);
+ assert.equal(initial.seedDetails.main[0].id,'baseline-s1');
+ assert.equal(JSON.stringify(d),before);assert.equal(initial.activeIds.length,0);
+ assert.throws(()=>step(d,[],'smart-untagged-plant',{account:'main',kind:'plant',seedType:'normal',color:0}),e=>e.status===409);
+ const p=step(d,[],'smart-plant',{account:'main',kind:'plant',seedType:'normal',color:0,seedId:'baseline-s1'});
+ assert.equal(p.state.current.accounts.main.seedling.stored[0],0);
+ assert.equal(p.state.current.accounts.main.seedling.planted[0],1);
+ assert.equal(p.state.seedDetails.main.length,1);
+ assert.equal(p.state.seedDetails.main[0].stage,'planted');
+ assert.equal(p.state.smartChanges.c1.length,0);
+ assert.equal(s.accounts.main.seedling,undefined);
+});
+test('tracked seed hatch and later confirmed gift update only observed collection; undo restores missing',()=>{
+ const {d,a}=smartDemo();
+ const p=step(d,[],'smart-plant',{account:'main',kind:'plant',seedType:'normal',color:0,seedId:'baseline-s1'});
+ const h=step(d,p.events,'smart-hatch',{account:'main',kind:'hatch',seedType:'normal',color:0,source:'planted',currentEvent:false,seedId:'baseline-s1',decorResult:{status:'unadorned'}});
+ const view=s=>projectSmartAccount(a,[],s.seedDetails.main,s.smartChanges.main,s.current.accounts.main);
+ const v=view(h.state);assert.equal(v.account.seedlings.length,0);assert.equal(v.confirmedAdditions,0);assert.equal(v.unresolvedHatches,1);assert.equal(v.rosterChanged,true);
+ const g=step(d,h.events,'smart-gift',{account:'main',kind:'seedDecorated',seedId:'baseline-s1',category:'restaurant',series:'chefHat',confirmed:true});
+ const w=view(g.state);assert.equal(w.confirmedAdditions,1);assert.equal(w.unresolvedHatches,0);
+ assert.equal(w.families[0].ordinary,1);assert.equal(w.account.missing.some(x=>x.category==='restaurant'&&x.species==='red'),false);
+ const u=step(d,g.events,'smart-undo-gift',{account:'main',kind:'undo',targetId:g.events.at(-1).id});
+ assert.equal(view(u.state).confirmedAdditions,0);assert.equal(view(u.state).account.missing.some(x=>x.category==='restaurant'&&x.species==='red'),true);
+});
+test('newly collected pots are distinguished from unknown sources, and release freezes collection projection',()=>{
+ const {d,a}=smartDemo();
+ const x=step(d,[],'smart-new',{account:'main',kind:'collect',seedType:'normal',color:2,seedDetail:{category:'airport'}});
+ const y=step(d,x.events,'smart-unknown',{account:'main',kind:'collect',seedType:'normal',color:3});
+ const v=projectSmartAccount(a,[],y.state.seedDetails.main,y.state.smartChanges.main,y.state.current.accounts.main);
+ assert.equal(v.account.stored,3);assert.equal(v.account.seedlings.length,2);assert.equal(v.unknownSeeds,1);assert.equal(v.rosterChanged,false);assert.equal(v.account.seedlings.some(s=>s.category==='airport'),true);
+ const w=projectSmartAccount(a,[],y.state.seedDetails.main,[...y.state.smartChanges.main,{id:'release-event',kind:'ordinaryRelease'}],y.state.current.accounts.main);
+ assert.equal(w.collectionStale,true);assert.equal(w.rosterChanged,true);assert.equal(w.account.seedlings.every(s=>s.status==='unknown'),true);
+});
+test('reject inconsistent smart seed baseline rather than silently guessing inventory',()=>{
+ const {d,a}=smartDemo();a.stored=2;assert.throws(()=>project(d,[]),e=>e.status===409);
+});
+test('new verified snapshot carries complete later gold chains once without changing historical IDs or revision',()=>{
+ const cloud=structuredClone(demo),before=project(cloud,[]);
+ const run=(events,id,action,at)=>{const state=project(cloud,events);return transact(cloud,events,{requestId:id,baseKey:state.baseKey,revision:state.revision,action},at).events};
+ const id='carry-demo-collect-001',plant='carry-demo-plant-002',hatch='carry-demo-hatch-003';
+ let events=run([],id,{account:'main',kind:'collect',seedType:'gold',seedDetail:{category:'event',series:'Example event'}},'2026-12-11T08:00:00+08:00');
+ events=run(events,plant,{account:'main',kind:'plant',seedType:'gold',seedId:id},'2026-12-11T08:00:01+08:00');
+ events=run(events,hatch,{account:'main',kind:'hatch',seedType:'gold',seedId:id,color:2,source:'planted',currentEvent:true},'2026-12-11T08:00:02+08:00');
+ const {d,s}=smartDemo();s.at='2026-12-10T13:00:00+08:00';s.date='2026-12-10';
+ s.accounts.main.seedling=project(d,[]).current.accounts.main.seedling;
+ s.carryForward={fromBaseKey:before.baseKey,eventIds:[id,plant,hatch]};
+ cloud.snapshots.push(s);const original=JSON.stringify(events);
+ const p=project(cloud,events);assert.equal(p.revision,3);assert.deepEqual(p.activeIds,[id,plant,hatch]);assert.equal(p.current.accounts.main.total,s.accounts.main.total+1);
+ assert.equal(p.seedDetails.main.find(x=>x.id===id).stage,'hatched');assert.equal(p.current.accounts.main.seedling.gold,0);assert.equal(p.history.every(x=>!x.archived),true);assert.equal(JSON.stringify(events),original);
+ const u=transact(cloud,events,{requestId:'carry-demo-undo-004',baseKey:p.baseKey,revision:p.revision,action:{account:'main',kind:'undo',targetId:hatch}});
+ assert.equal(u.state.current.accounts.main.total,s.accounts.main.total);assert.equal(u.state.seedDetails.main.find(x=>x.id===id).stage,'planted');
+ const bad=structuredClone(cloud);bad.snapshots.at(-1).carryForward.eventIds.pop();assert.throws(()=>project(bad,events),e=>e.status===409);
+ const badBucket=structuredClone(cloud);badBucket.snapshots.at(-1).accounts.main.seedling.gold=1;assert.throws(()=>project(badBucket,events),e=>e.status===409);
 });

@@ -1,0 +1,49 @@
+.smart-panel{min-width:0}.smart-simulation,.smart-new{border:1px solid var(--line);border-radius:12px;padding:15px;margin:12px 0 18px;background:var(--surface)}.smart-controls{display:flex;align-items:end;flex-wrap:wrap;gap:9px 12px;margin:10px 0 14px}.smart-controls label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted)}.smart-controls select,.smart-controls input{font:inherit;font-size:14px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--surface);color:var(--text)}.smart-controls input{width:90px}.smart-controls .refresh{white-space:normal}.smart-selected{display:flex;flex-direction:column;gap:5px;font-size:13px;line-height:1.6;margin:8px 0}.smart-selected span,.smart-small,.smart-details span{display:block;font-size:12px;color:var(--muted);line-height:1.5}.smart-details{display:flex;flex-direction:column;gap:3px;white-space:normal}.smart-filters{grid-template-columns:1.5fr 1fr 1fr 1fr;margin-top:12px}.smart-table td,.smart-table th{text-align:left;white-space:normal;vertical-align:top}.smart-table input[type=checkbox]{accent-color:var(--accent);width:17px;height:17px;cursor:pointer}.smart-table .audit-link{display:block;margin-top:5px}.smart-panel .audit-mini-list{margin:10px 0}.smart-panel .audit-result-count{margin-top:5px}.smart-panel .audit-metric strong{font-size:24px}.smart-panel .footnote{line-height:1.6}.smart-panel .audit-metrics{margin:12px 0}.smart-panel .table-wrap{margin-bottom:12px}@media(max-width:720px){.smart-filters{grid-template-columns:1fr 1fr}.smart-panel .audit-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.smart-simulation,.smart-new{padding:12px}.smart-panel .audit-heading{flex-wrap:wrap}.smart-panel .audit-metric strong{font-size:22px}}
+
+/* Daily workspace: keep the first action and navigation close to the account header. */
+.smart-provenance{font-size:12px;line-height:1.5;color:var(--muted);margin:8px 0}
+.smart-provenance summary{cursor:pointer;padding:8px 0;overflow-wrap:anywhere}
+.smart-provenance p{margin:6px 0}
+.smart-inventory-line{display:flex;gap:8px 18px;flex-wrap:wrap;font-size:13px;color:var(--muted);padding:10px 0 14px;border-bottom:1px solid var(--line)}
+.smart-inventory-line b{color:var(--text);font-variant-numeric:tabular-nums}
+.smart-nav{margin:14px 0 20px;scroll-margin-top:12px}
+.smart-nav button{min-height:44px}
+.smart-daily{margin-top:12px}
+.smart-action-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.smart-action-card{border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:16px;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.smart-action-head{display:flex;width:100%;align-items:baseline;justify-content:space-between;gap:12px}
+.smart-action-head h3{font-size:16px;margin:0}
+.smart-action-head>strong{font-size:26px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.smart-action-head small{font-size:12px;color:var(--muted);font-weight:400}
+.smart-action-card p{font-size:13px;color:var(--muted);line-height:1.5}
+.smart-action-card ul{list-style:none;padding:0;margin:0 0 6px;width:100%}
+.smart-action-card li{padding:9px 0;border-bottom:1px solid var(--line-subtle);font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.smart-action-card li:last-child{border-bottom:0}
+.smart-action-card .refresh{margin-top:auto;min-height:44px}
+.smart-selection-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;padding:12px 0;font-size:13px;color:var(--muted)}
+.smart-selection-bar .refresh,.smart-daily>.audit-heading .refresh{min-height:44px}
+.smart-panel button:focus-visible,.smart-panel summary:focus-visible,.smart-panel select:focus-visible,.smart-panel input:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+@media(max-width:720px){
+ .smart-action-grid{grid-template-columns:1fr}
+ .smart-action-card{padding:12px}
+ .smart-panel .smart-nav{width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+ .smart-panel .smart-nav button{font-size:12px;line-height:1.35;padding:8px 4px;white-space:normal}
+ .smart-inventory-line{gap:5px 10px;font-size:12px}
+ .smart-panel .smart-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .smart-panel .smart-filters label:first-child{grid-column:1/-1}
+ .smart-panel .smart-filters input,.smart-panel .smart-filters select{min-height:44px}
+ .smart-panel .smart-table{min-width:0;width:100%;display:block}
+ .smart-panel .smart-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .smart-panel .smart-table tbody{display:grid;gap:9px}
+ .smart-panel .smart-table tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--surface)}
+ .smart-panel .smart-table td{display:block;min-width:0;overflow-wrap:anywhere;padding:0;border:0;font-size:13px;line-height:1.5;text-align:left}
+ .smart-panel .smart-table td::before{content:attr(data-label);display:block;font-size:11px;color:var(--muted);margin-bottom:3px}
+ .smart-panel .smart-table td[data-label="收藏狀況"],.smart-panel .smart-table td[data-label="下一步"],.smart-panel .smart-table td[data-label="收藏判斷"],.smart-panel .smart-table td[data-label="判斷"],.smart-panel .smart-table td[data-label="先核對的整理候選"]{grid-column:1/-1}
+ .smart-panel .smart-table .audit-species{white-space:normal}
+ .smart-panel .smart-table input[type=checkbox]{width:24px;height:24px}
+ .smart-panel .smart-table td:has(input[type=checkbox]){min-height:44px}
+ .smart-panel .smart-table td[data-label="試算"]{display:flex;align-items:center;gap:10px}
+ .smart-panel .smart-table td[data-label="試算"]::before{margin:0}
+ .smart-panel .table-wrap{overflow-x:visible}
+ .smart-panel .smart-controls .refresh{min-height:44px}
+}
