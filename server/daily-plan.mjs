@@ -1,0 +1,87 @@
+import {buildAcquisitionPlan,buildReplacementBatch,candidateBlock,projectSmartAccount} from '../src/smart-management.mjs';
+
+const accounts=['main','c1','c2'];
+const species=['red','yellow','blue','purple','white','winged','rock','ice'];
+const hours=3600000;
+const priorities=['S','A','B','C'];
+
+// Taiwan has no daylight-saving transition. The next day's list starts at
+// 23:00 Asia/Taipei; reconstruct the cutoff from the append-only ledger.
+// No client clock, localStorage, scheduler, or PC has to be running.
+export function dailyWindow(now=new Date()){
+ const ms=new Date(now).getTime();
+ if(!Number.isFinite(ms))throw Error('Invalid daily plan clock');
+ const date=new Date(ms+9*hours).toISOString().slice(0,10);
+ const cutoff=Date.parse(date+'T00:00:00+08:00')-hours;
+ return {date,cutoff,cutoffAt:new Date(cutoff).toISOString(),nextRefreshAt:new Date(cutoff+24*hours).toISOString()};
+}
+export function dailyAnchor(base,window,now){
+ const observed=Object.values(base.smartManagement?.accounts??{}).map(a=>Date.parse(a.observedAt)).filter(Number.isFinite);
+ const bounds=[window.cutoff,Date.parse(base.at||base.date),...observed].filter(Number.isFinite);
+ return Math.min(new Date(now).getTime(),Math.max(...bounds));
+}
+const releaseOrder=(a,b)=>(a.tier==='primary'?0:1)-(b.tier==='primary'?0:1)||(a.basis==='bare_covered'?0:1)-(b.basis==='bare_covered'?0:1)||a.hearts-b.hearts||priorities.indexOf(b.difficulty)-priorities.indexOf(a.difficulty)||a.ordinal-b.ordinal;
+function facts(base,state,id,capacity,seedCapacity){
+ const original=base.smartManagement?.accounts?.[id],families=base.fullCensus?.accounts?.[id]?.families;
+ if(!original||!families||!state.seedDetails?.[id]||!state.smartChanges?.[id])return null;
+ const p=projectSmartAccount(original,families,state.seedDetails[id],state.smartChanges[id],state.current.accounts[id]);
+ if(!p||p.collectionStale)return null;
+ const a=p.account,total=state.current.accounts[id].total,free=Math.max(0,capacity-total);
+ const eligible=a.candidates.filter(c=>c.tier==='primary'&&!candidateBlock(a,c)&&!a.uncertainSpecies?.includes(c.species)).sort(releaseOrder);
+ // Count only genuinely useful, distinct hatch steps, not every spare pot.
+ // The virtual capacity here is solely to determine demand, not to authorize
+ // a hatch/release; today's suggested releases remain bounded by evidence.
+ const wanted=buildReplacementBatch(a,capacity+a.seedlings.length,a.desiredBuffer,a.plannedIds,[]).steps.length;
+ const required=wanted?Math.max(0,a.desiredBuffer+wanted-free):0;
+ const acquisition=buildAcquisitionPlan(a,p.families,{seedCapacity,pendingGroups:p.pendingGroups,unknownSeeds:p.unknownSeeds,unresolvedHatches:p.unboundHatches});
+ return {p,a,total,free,eligible,required,wanted,acquisition};
+}
+const acquisitionKey=e=>{
+ if(e.kind!=='collect'||!e.seedDetail)return null;
+ const color=e.seedType==='normal'?e.color:e.seedDetail.knownColor;
+ return species[color]?e.seedDetail.category+'|'+species[color]:null;
+};
+const releaseKey=e=>e.kind==='inventoryRelease'&&e.quantity===1?e.releaseDetail?.candidateId:null;
+function finish(row,event){
+ return {...row,status:'done',reason:'已同步',completedAt:event.at,eventId:event.id};
+}
+export function buildDailyPlan({data,atCutoff,current,events,window,anchor}){
+ const base=data.snapshots.at(-1);
+ if(base?.smartManagement?.schema!=='smart-inventory-v1'||base.fullCensus?.schema!=='full-decor-dashboard-v1')return null;
+ const active=new Set(current.activeIds);
+ const result={schema:'daily-plan-v1',date:window.date,cutoffAt:window.cutoffAt,anchorAt:new Date(anchor).toISOString(),nextRefreshAt:window.nextRefreshAt,baseKey:current.baseKey,revision:current.revision,accounts:{}};
+ for(const id of accounts){
+  const start=facts(base,atCutoff,id,data.capacity,data.seedCapacity),live=facts(base,current,id,data.capacity,data.seedCapacity);
+  const after=events.filter(e=>e.account===id&&active.has(e.id)&&Date.parse(e.at)>=anchor);
+  if(!start||!live){
+   result.accounts[id]={available:false,release:[],acquire:[],releaseNeeded:0,releaseShortfall:0,seedFree:0,reason:'收藏或盤點基準待核對'};
+   continue;
+  }
+  const releaseDone=new Map(after.filter(e=>releaseKey(e)).map(e=>[releaseKey(e),e]));
+  const acquireDone=new Map(after.filter(e=>acquisitionKey(e)).map(e=>[acquisitionKey(e),e]));
+  const liveRelease=new Map(live.eligible.map(c=>[c.id,c]));
+  const liveAcquisition=new Map(live.acquisition.rows.map(x=>[x.id,x]));
+  let remaining=live.required,seedSlots=live.acquisition.free;
+  const release=start.eligible.slice(0,start.required).map(c=>{
+   const row={id:'release:'+c.id,kind:'release',candidate:c,status:'pending',reason:'請在遊戲確認同一個體、低心數及保留者'};
+   const done=releaseDone.get(c.id);
+   if(done)return finish(row,done);
+   if(!liveRelease.has(c.id))return {...row,status:'verify',reason:'個體或保留者身分已有變動，請重新核對'};
+   if(remaining<=0)return {...row,status:'deferred',reason:'目前已有足夠空間，不必再整理'};
+   remaining--;
+   return row;
+  });
+  const acquire=start.acquisition.shortlist.map(a=>{
+   const row={id:'acquire:'+a.id,kind:'acquire',target:a,status:'pending',reason:'遇到時優先取得一株普通花苗'};
+   const done=acquireDone.get(a.id);
+   if(done)return finish(row,done);
+   const next=liveAcquisition.get(a.id);
+   if(!next||next.action!=='acquire')return {...row,status:next?.action==='verify'?'verify':'deferred',reason:next?.reason??'收藏已變動'};
+   if(seedSlots<=0)return {...row,status:'deferred',reason:'花苗庫存已滿，先處理現有花苗'};
+   seedSlots--;
+   return row;
+  });
+  result.accounts[id]={available:true,release,acquire,releaseNeeded:live.required,releaseShortfall:Math.max(0,live.required-live.eligible.length),seedFree:live.acquisition.free};
+ }
+ return result;
+}

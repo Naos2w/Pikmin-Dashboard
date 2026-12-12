@@ -2,6 +2,7 @@ import React, {useState} from 'react';
 import {CATALOG,CATEGORIES} from './decor-catalog.mjs';
 import {SPECIES,SPECIES_LABEL,categoryLabel,seriesLabel} from './ordinary-audit-model';
 import type {FamilyRow} from './full-census';
+import type {DailyPlan} from './daily-checklist-model';
 
 export type AccountId='main'|'c1'|'c2';
 export type SeedType='normal'|'gold'|'large';
@@ -11,6 +12,7 @@ export type SeedDetailInput={category:string;series?:string|null;note?:string;kn
 export type DecorResult={status:'unknown'|'unadorned'}|{status:'decorated';category:string;series:string};
 export type SeedItem={id:string;seedType:SeedType;color:number|null;stage:'stored'|'planted'|'hatched';detail:SeedDetailInput;recordedAt:string;hatchedColor?:number;hatchedAt?:string;currentEvent?:boolean;result?:DecorResult;identityUncertain?:boolean};
 export type RecordAction=
+ | {account:AccountId;kind:'completeRecommendation';planDate:string;recommendationId:string;confirmed:true}
  | {account:AccountId;kind:'release';candidate:number;marked:boolean}
  | {account:AccountId;kind:'ordinaryRelease';auditId:string;candidateId:string;confirmed:true}
  | {account:AccountId;kind:'inventoryRelease';color:number;quantity:number;releaseDetail:ReleaseDetail;confirmed:true}
@@ -22,7 +24,7 @@ export type RecordAction=
  | {account:AccountId;kind:'undo';targetId:string};
 export type RecordEntry={id:string;account:AccountId;kind:string;at:string;summary:string;archived:boolean;undone:boolean};
 export type SmartChange={id:string;kind:string;color?:number;seedId?:string;decorResult?:DecorResult;currentEvent?:boolean;hatchRecordId?:string;quantity?:number;releaseDetail?:ReleaseDetail};
-export type SyncState<D,S>={baseKey:string;revision:number;data:D;current:S;marks:Record<AccountId,number[]>;latestUndo:Record<AccountId,string|null>;history:RecordEntry[];activeIds:string[];ordinaryRelease?:unknown;seedDetails?:Record<AccountId,SeedItem[]>;smartChanges?:Record<AccountId,SmartChange[]>};
+export type SyncState<D,S>={baseKey:string;revision:number;data:D;current:S;marks:Record<AccountId,number[]>;latestUndo:Record<AccountId,string|null>;history:RecordEntry[];activeIds:string[];ordinaryRelease?:unknown;seedDetails?:Record<AccountId,SeedItem[]>;smartChanges?:Record<AccountId,SmartChange[]>;dailyPlan?:DailyPlan|null};
 export type ManualSeedling={stored:number[];planted:number[];gold:number;large:number;plantedGold?:number;plantedLarge?:number};
 export const COLOR_LABELS=['紅色','黃色','藍色','紫色','白色','羽翅','岩石','冰凍'];
 const ACCOUNT_LABELS={main:'主帳號',c1:'C1',c2:'C2'};

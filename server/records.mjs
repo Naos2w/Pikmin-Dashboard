@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
 import {ordinaryReleaseState,normalizeOrdinaryRelease} from './ordinary-release.mjs';
 import {projectSmartAccount,candidateBlock} from '../src/smart-management.mjs';
+import {dailyWindow,dailyAnchor,buildDailyPlan} from './daily-plan.mjs';
 import {blankSeedDetails,normalizeSeedAction,applySeedDetails,validateSeedDetails,smartSeedBaseline} from './seed-provenance.mjs';
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, unlinkSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -151,29 +152,50 @@ function carriedEvents(d,base,events){
   assert([...chains.values()].every(x=>x.stage==='hatched'),'跨盤點花苗仍有未確認操作。',409);
   return later;
 }
-export function project(d,events){
+function projectCore(d,events,before=Infinity){
   assert(d.schemaVersion===1&&Array.isArray(d.snapshots)&&d.snapshots.length,'盤點資料格式不符。',500);
   const base=d.snapshots.at(-1), key=baseKey(base), current=structuredClone(base);
   const marks={main:[],c1:[],c2:[]};
   const seedDetails=blankSeedDetails();
   for(const id of accountIds){const imported=smartSeedBaseline(base,id,d.seedCapacity);if(imported){current.accounts[id].seedling=imported.buckets;seedDetails[id]=imported.items;validateAccount(current.accounts[id],d);validateSeedDetails(current.accounts[id],seedDetails[id]);}}
   const carry=carriedEvents(d,base,events),carryIds=new Set(carry.map(e=>e.id));
-  const relevant=events.filter(e=>e.baseKey===key||carryIds.has(e.id));
+  const relevant=events.filter(e=>(e.baseKey===key||carryIds.has(e.id))&&(before===Infinity||Date.parse(e.at)<before));
   const undone=new Set(relevant.filter(e=>e.kind==='undo').map(e=>e.targetId));
   const active=relevant.filter(e=>e.kind!=='undo'&&!undone.has(e.id));
   for(const e of active){assert(accountIds.includes(e.account),'操作紀錄帳號不符。',500);const a=current.accounts[e.account];applySeedDetails(a,seedDetails[e.account],e);apply(a,marks[e.account],e,d);validateSeedDetails(a,seedDetails[e.account]);}
   const publicData=d.scanManager?.lease?{...d,scanManager:{...d.scanManager,lease:Object.fromEntries(Object.entries(d.scanManager.lease).filter(([k])=>k!=='tokenHash'))}}:d;
-  return {baseKey:key,revision:events.length,data:publicData,current,marks,seedDetails,smartChanges:Object.fromEntries(accountIds.map(id=>[id,active.filter(e=>e.account===id).map(e=>({id:e.id,kind:e.kind,color:e.color,seedId:e.seedId,decorResult:e.decorResult,currentEvent:e.currentEvent,hatchRecordId:e.hatchRecordId,quantity:e.quantity,releaseDetail:e.releaseDetail}))])),activeIds:active.map(e=>e.id),ordinaryRelease:ordinaryReleaseState(d,events,current,key),
+  return {baseKey:key,revision:events.length,data:publicData,current,marks,seedDetails,smartChanges:Object.fromEntries(accountIds.map(id=>[id,active.filter(e=>e.account===id).map(e=>({id:e.id,kind:e.kind,color:e.color,seedId:e.seedId,decorResult:e.decorResult,currentEvent:e.currentEvent,hatchRecordId:e.hatchRecordId,quantity:e.quantity,releaseDetail:e.releaseDetail}))])),activeIds:active.map(e=>e.id),ordinaryRelease:before===Infinity?ordinaryReleaseState(d,events,current,key):null,
     latestUndo:Object.fromEntries(accountIds.map(id=>[id,active.findLast(e=>e.account===id)?.id??null])),
     history:events.slice(-300).reverse().map(e=>({...e,archived:e.baseKey!==key&&!carryIds.has(e.id),undone:undone.has(e.id)}))};
 }
+export function project(d,events,now=new Date().toISOString()){
+  const state=projectCore(d,events);
+  const base=d.snapshots.at(-1);
+  if(base.smartManagement?.schema!=='smart-inventory-v1'||base.fullCensus?.schema!=='full-decor-dashboard-v1')return state;
+  const window=dailyWindow(now),anchor=dailyAnchor(base,window,now);
+  const atCutoff=projectCore(d,events,anchor);
+  return {...state,dailyPlan:buildDailyPlan({data:d,atCutoff,current:state,events,window,anchor})};
+}
+function resolveRecommendation(x,state){
+  assert(x.confirmed===true,'請確認遊戲已實際完成。',400);
+  const plan=state.dailyPlan;
+  assert(plan&&x.planDate===plan.date,'每日清單已更新，請重新整理後確認。',409);
+  const a=plan.accounts[x.account],row=[...(a?.release??[]),...(a?.acquire??[])].find(r=>r.id===x.recommendationId);
+  assert(a?.available&&row?.status==='pending','此建議已完成、已暫停或需要核對。',409);
+  if(row.kind==='release'){
+    const c=row.candidate;
+    return {account:x.account,kind:'inventoryRelease',color:species.indexOf(c.species),quantity:1,confirmed:true,releaseDetail:{kind:c.basis==='bare_covered'?'unadorned':'event',candidateId:c.id}};
+  }
+  return {account:x.account,kind:'collect',seedType:'normal',color:species.indexOf(row.target.species),seedDetail:{category:row.target.category}};
+}
 export function transact(d,events,body,now=new Date().toISOString()){
-  const state=project(d,events);
+  const state=project(d,events,now);
   assert(body&&typeof body==='object'&&typeof body.requestId==='string'&&/^[a-zA-Z0-9-]{12,100}$/.test(body.requestId),'請求識別碼無效。');
   const existing=events.find(e=>e.id===body.requestId);
   if(existing)return {events,state};
   assert(body.baseKey===state.baseKey&&body.revision===state.revision,'資料已被其他裝置或新盤點更新，請確認最新數量再操作。',409);
-  const x=body.action;assert(x&&accountIds.includes(x.account),'帳號無效。');
+  const requested=body.action;assert(requested&&accountIds.includes(requested.account),'帳號無效。');
+  const x=requested.kind==='completeRecommendation'?resolveRecommendation(requested,state):requested;
   const a=state.current.accounts[x.account];validateAccount(a,d);
   if(x.kind==='release'&&d.lastAttempt?.ordinaryVariantCensus)fail('新版逐款盤點已存在，舊候選索引僅供查閱。',409);
   const op=x.kind==='inventoryRelease'?normalizeInventoryRelease(x,state):x.kind==='ordinaryRelease'?normalizeOrdinaryRelease(x,state):normalizeSeedAction(x,['seedIdentify','seedDecorated'].includes(x.kind)?null:normalizeAction(x,a,state.marks[x.account]),state);
@@ -182,8 +204,9 @@ export function transact(d,events,body,now=new Date().toISOString()){
   }else if(op.kind==='release'&&state.marks[op.account].includes(op.candidate)===op.marked){
     return {events,state};
   }
-  const next=[...events,{...op,id:body.requestId,baseKey:state.baseKey,at:now}];
-  const projected=project(d,next); // Validate replay and all capacity/underflow constraints before committing.
+  const recommendation=requested.kind==='completeRecommendation'?{date:requested.planDate,id:requested.recommendationId}:undefined;
+  const next=[...events,{...op,id:body.requestId,baseKey:state.baseKey,at:now,...(recommendation?{recommendation}:{})}];
+  const projected=project(d,next,now); // Validate replay and all capacity/underflow constraints before committing.
   return {events:next,state:projected};
 }
 function defaultOrigins(){

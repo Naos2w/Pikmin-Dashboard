@@ -2,9 +2,9 @@ import React from 'react';
 import {CATEGORIES} from './decor-catalog.mjs';
 import {SPECIES_LABEL,type Species} from './ordinary-audit-model';
 import {DecorIcon,SpeciesIcon} from './visual-icons';
-import {buildAcquisitionPlan,buildReplacementBatch,candidateBlock,type SmartAccount,type SmartProjection,type Seed,type Candidate} from './smart-management.mjs';
-import type {FamilyRow} from './full-census';
-import type {SeedItem,RecordPrefill} from './manual';
+import {buildReplacementBatch,candidateBlock,type SmartAccount,type SmartProjection,type Seed,type Candidate} from './smart-management.mjs';
+import type {SeedItem,RecordPrefill,AccountId,RecordAction} from './manual';
+import type {DailyPlan,DailyRelease,DailyAcquire} from './daily-checklist-model';
 import './workspace-v2.css';
 
 export type CollectionMode='batch'|'acquire'|'seed'|'roster'|'release'|'missing';
@@ -25,22 +25,58 @@ function Item({species,category:cat,title,sub,badge,onRecord,recordLabel}:{speci
 export function candidatePrefill(c:Candidate):RecordPrefill{return {kind:'inventoryRelease',color:SPECIES_ORDER.indexOf(c.species),releaseDetail:{kind:c.basis==='bare_covered'?'unadorned':'event',candidateId:c.id,category:c.category,series:c.series},releaseLabel:'#'+c.ordinal+' · '+c.label+' · '+c.location};}
 export function QuickRecordActions({editable,onRecord}:{editable:boolean;onRecord:(prefill?:RecordPrefill)=>void}){return <div className="v2-subnav v2-quick-record" role="group" aria-label="快速同步">{([{kind:'inventoryRelease',label:'已放生',icon:'release'},{kind:'collect',label:'已取得花苗',icon:'acquire'},{kind:'plant',label:'已種植',icon:'grow'},{kind:'hatch',label:'已孵化',icon:'seed'}] as const).map(x=><button key={x.kind} disabled={!editable} onClick={()=>onRecord({kind:x.kind})}><WorkspaceIcon name={x.icon}/>{x.label}</button>)}</div>}
 function Empty({children}:{children:React.ReactNode}){return <p className="v2-empty">{children}</p>}
-export function TodayWorkspace({a,families,projection,stale,editable,total,capacity,seedCapacity,items,onCollection,onRecord}:{a:SmartAccount;families:FamilyRow[];projection:SmartProjection|null;stale:boolean;editable:boolean;total:number;capacity:number;seedCapacity:number;items:SeedItem[];onCollection:(mode:CollectionMode,filter?:string)=>void;onRecord:(prefill?:RecordPrefill)=>void}){
+const dailyTime=(at:string)=>new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(at));
+function ChecklistRow({row,editable,onCheck}:{row:DailyRelease|DailyAcquire;editable:boolean;onCheck:()=>void}){
+ const c=row.kind==='release'?row.candidate:row.target,release=row.kind==='release',done=row.status==='done';
+ const title=speciesName(c.species)+' · '+(release?row.candidate.label:row.target.label);
+ const sub=release?'#'+row.candidate.ordinal+' · '+row.candidate.location+' · 盤點約 '+row.candidate.hearts+' 紅心 · 保留 '+row.candidate.keeperOrdinals.map(n=>'#'+n).join('、'):row.target.missing.join('、');
+ const state=done?'已同步'+(row.completedAt?' · '+dailyTime(row.completedAt):''):row.status==='verify'?'待核對':row.status==='deferred'?'暫停':release?'已放生後勾選':'取得普通花苗後勾選';
+ return <label className={'daily-check-row '+(done?'is-done':row.status==='pending'?'is-pending':'is-paused')}>
+  <input type="checkbox" checked={done} disabled={!editable||row.status!=='pending'} onChange={e=>{if(e.target.checked)onCheck()}} aria-label={(release?'已在遊戲放生 ':'已在遊戲取得 ')+title}/>
+  <span className="daily-check-icon"><SpeciesIcon species={c.species}/><DecorIcon category={c.category} small/></span>
+  <span className="daily-check-copy"><strong>{title}</strong><small>{sub||'款式待核對'}</small><small className="daily-check-status">{state}{!done&&row.status!=='pending'?' · '+row.reason:''}</small></span>
+  {!release&&row.target.difficulty==='S'&&!done&&<span className="v2-badge">難取得</span>}
+ </label>;
+}
+function DailyChecklist({plan,account,editable,onComplete,onCollection,onRecord}:{plan:DailyPlan;account:AccountId;editable:boolean;onComplete:(a:RecordAction)=>void;onCollection:(mode:CollectionMode,filter?:string)=>void;onRecord:(prefill?:RecordPrefill)=>void}){
+ const p=plan.accounts[account];
+ const complete=(row:DailyRelease|DailyAcquire)=>onComplete({account,kind:'completeRecommendation',planDate:plan.date,recommendationId:row.id,confirmed:true});
+ const done=(rows:(DailyRelease|DailyAcquire)[])=>rows.filter(r=>r.status==='done').length;
+ const pending=(rows:(DailyRelease|DailyAcquire)[])=>rows.filter(r=>r.status==='pending').length;
+ return <section className="daily-checklist" aria-label="每日建議清單">
+  <div className="daily-check-heading"><div><h3>{plan.date.slice(5).replace('-','/')} 建議清單</h3><p>完成遊戲操作才勾選；每晚 23:00（台灣時間）換下一天清單。</p></div><span className="daily-check-progress">{done([...p.release,...p.acquire])} / {p.release.length+p.acquire.length} 已同步</span></div>
+  {!p.available?<p className="notice">收藏基準待核對，暫不產生建議。仍可手動同步已完成的操作。</p>:<div className="v2-action-grid daily-check-grid">
+   <TaskCard icon="release" title="推薦放生" count={pending(p.release)} unit="隻待核對" desc="只列容量有需求的低心數重複候選。先在遊戲確認本人、心數及同款保留者，放生後才勾選。" more="查看其他整理候選" onMore={()=>onCollection('release')}>
+    {p.release.map(row=><ChecklistRow key={row.id} row={row} editable={editable} onCheck={()=>complete(row)}/>)}
+    {!p.release.length&&<Empty>{p.releaseNeeded?'目前沒有可安全核對的優先候選，請勿為湊數放生。':'目前不需整理。'}</Empty>}
+    {p.releaseShortfall>0&&<p className="daily-check-note">其餘空間需求尚未找到可核對的候選，先延後孵化。</p>}
+    <button className="audit-link daily-manual-link" disabled={!editable} onClick={()=>onRecord({kind:'inventoryRelease'})}>其他已放生 →</button>
+   </TaskCard>
+   <TaskCard icon="acquire" title="優先取得" count={pending(p.acquire)} unit="株" desc={'剩 '+p.seedFree+' 格花苗空間。遇到這些來源時優先取得，不必特地前往。'} more="查看完整取得策略" onMore={()=>onCollection('acquire','acquire')}>
+    {p.acquire.map(row=><ChecklistRow key={row.id} row={row} editable={editable} onCheck={()=>complete(row)}/>)}
+    {!p.acquire.length&&<Empty>目前沒有可安排的新花苗；先處理現有花苗或核對資料。</Empty>}
+    <button className="audit-link daily-manual-link" disabled={!editable} onClick={()=>onRecord({kind:'collect'})}>其他花苗／金色花苗 →</button>
+   </TaskCard>
+  </div>}
+  <p className="footnote">勾選成功後會在本日保留完成狀態，並同步到所有裝置。誤登記可至紀錄復原最近一筆。</p>
+ </section>;
+}
+export function TodayWorkspace({a,projection,stale,editable,total,capacity,items,plan,account,onComplete,onCollection,onRecord}:{a:SmartAccount;projection:SmartProjection|null;stale:boolean;editable:boolean;total:number;capacity:number;items:SeedItem[];plan?:DailyPlan|null;account:AccountId;onComplete:(action:RecordAction)=>void;onCollection:(mode:CollectionMode,filter?:string)=>void;onRecord:(prefill?:RecordPrefill)=>void}){
  const rosterStale=stale||!!projection?.rosterChanged;
  const selected=rosterStale?[]:a.candidates.filter(x=>x.tier==='primary'&&!candidateBlock(a,x)).map(x=>x.id);
  const batch=buildReplacementBatch(a,Math.max(0,capacity-total),a.desiredBuffer,a.plannedIds,selected);
- const acquisition=buildAcquisitionPlan(a,families,{seedCapacity,stale,pendingGroups:projection?.pendingGroups,unknownSeeds:projection?.unknownSeeds,unresolvedHatches:projection?.unboundHatches});
- const alternatives=acquisition.free>0?acquisition.rows.filter(x=>x.action==='acquire'&&!x.conditions&&(x.difficulty==='A'||x.difficulty==='B')&&!acquisition.shortlist.some(y=>y.id===x.id)).slice(0,3):[];
  const findSeed=(s:Seed)=>items.find(i=>(i.id===s.id||i.id==='baseline-'+s.id)&&i.stage===(s.planted?'planted':'stored'));
  const recordSeed=(s:Seed)=>{const item=findSeed(s);if(!item)return;onRecord({kind:s.planted?'hatch':'plant',seedType:item.seedType,color:item.color??item.detail.knownColor??undefined,seedId:item.id,source:s.planted?'planted':'stored'})};
- return <><div className="v2-page-title"><div><h2>今天要做什麼</h2><p>先處理現有資源，空間不足時才整理。</p></div><button className="v2-primary" disabled={!editable} onClick={()=>onRecord()}>＋ 登記進度</button></div>
+ return <><div className="v2-page-title"><div><h2>今天要做什麼</h2><p>直接勾選已完成的建議，其餘操作仍可快速同步。</p></div><button className="v2-primary" disabled={!editable} onClick={()=>onRecord()}>＋ 登記進度</button></div>
  <QuickRecordActions editable={editable} onRecord={onRecord}/>
  {!!a.uncertainSpecies?.length&&<p className="notice">已登記放生，但 {a.uncertainSpecies.map(speciesName).join('、')} 飾品身分待核對；其他顏色繼續分析。</p>}
- {stale?<section className="panel v2-stale"><h3>目前資料需要重新核對</h3><p>先查看歷史清單或更新盤點，不使用過期資料推薦放生或新花苗。</p><button className="refresh" onClick={()=>onCollection('roster')}>查看收藏清單 →</button></section>:<div className="v2-action-grid">
+ {stale?<section className="panel v2-stale"><h3>目前資料需要重新核對</h3><p>先查看歷史清單或更新盤點，不使用過期資料推薦放生或新花苗。</p><button className="refresh" onClick={()=>onCollection('roster')}>查看收藏清單 →</button></section>:<>
+ {plan?<DailyChecklist plan={plan} account={account} editable={editable} onComplete={onComplete} onCollection={onCollection} onRecord={onRecord}/>:<p className="notice">每日建議尚未取得，請更新資料；仍可使用快速同步。</p>}
+ <div className="v2-page-title daily-secondary-title"><div><h2>培養與種植</h2><p>依即時庫存及已登記的收藏結果調整。</p></div></div>
+ <div className="v2-action-grid">
  <TaskCard icon="grow" title="優先培養" count={batch.grow.length} unit="隻" desc="先讓已有個體取得飾品，不增加庫存。" more="查看培養清單" onMore={()=>onCollection('roster','grow')} warning={rosterStale?'個體身分仍須重新核對。':undefined}>{batch.grow.length?batch.grow.slice(0,3).map(x=><Item key={x.id} species={x.species} category={x.category} title={category(x.category)} sub={(x.assessment?.missing.join('、')||'飾品待確認')+' · #'+x.ordinal}/>):<Empty>沒有已辨識的待培養個體。</Empty>}{batch.grow.length>3&&<p className="v2-rest">另有 {batch.grow.length-3} 隻，查看完整清單</p>}</TaskCard>
  <TaskCard icon="seed" title="種植／孵化" count={batch.steps.length} unit="株" desc={'依空間與收藏價值安排；保留 '+a.desiredBuffer+' 格個體空間。'} more="查看本批花苗" onMore={()=>onCollection('batch')}>{batch.steps.length?batch.steps.map(({seed:s,candidates})=><Item key={s.id} species={s.species} category={s.category} title={s.label} sub={(s.missing.length?s.missing.join('、'):s.series??'實際款式待核對')+(s.ordinal===null?'':' · #'+s.ordinal)+(candidates.length?' · 孵化前需核對 '+candidates.length+' 隻候選':'')} badge={s.ready?'成熟待拔':s.planted?'種植中':'待種植'} onRecord={editable&&findSeed(s)?()=>recordSeed(s):undefined} recordLabel={s.planted?'登記拔起':'登記種植'}/>):<Empty>暫無符合條件的批次，先培養已有個體。</Empty>}</TaskCard>
- <TaskCard icon="release" title="需要時才整理" count={rosterStale?'—':batch.releaseCount} unit="隻" desc="只列本批需要核對的個體。" warning={rosterStale?'庫存已變動，歷史候選不再自動列入試算；實際已放生仍可同步。':'保護唯一款及滿心；非直接放生指令。'} more="查看整理候選" onMore={()=>onCollection('release')}>{!rosterStale&&batch.steps.flatMap(x=>x.candidates).map(c=><Item key={c.id} species={c.species} category={c.category} title={c.label} sub={'#'+c.ordinal+' · '+c.location+' · 歷史約 '+c.hearts+' 紅心 · 保留 '+c.keeperOrdinals.map(n=>'#'+n).join('、')} badge="待核對" onRecord={editable?()=>onRecord(candidatePrefill(c)):undefined} recordLabel="登記已放生"/>)}{!rosterStale&&!batch.releaseCount&&<Empty>本批不需要整理。</Empty>}{rosterStale&&<button className="refresh" disabled={!editable} onClick={()=>onRecord({kind:'inventoryRelease'})}>同步實際放生 →</button>}</TaskCard>
- <TaskCard icon="acquire" title="遇到時優先取得" count={acquisition.shortlist.length} unit="株" desc={'剩 '+acquisition.free+' 格花苗空間；不用特地去找難取得的來源。'} more="查看取得策略" onMore={()=>onCollection('acquire','acquire')}>{acquisition.shortlist.length?acquisition.shortlist.map(x=><Item key={x.id} species={x.species} category={x.category} title={x.label} sub={x.missing.join('、')||x.reason} badge={x.difficulty==='S'?'難取得':undefined} onRecord={editable?()=>onRecord({kind:'collect',seedType:'normal',color:SPECIES_ORDER.indexOf(x.species),category:x.category}):undefined} recordLabel="登記取得"/>):<Empty>暫無建議的新花苗；先處理現有資源。</Empty>}{alternatives.length>0&&<details className="v2-alternatives"><summary>日常遇到的替代目標（共用剩餘空間）</summary>{alternatives.map(x=><Item key={x.id} species={x.species} category={x.category} title={x.label} sub={x.missing.join('、')||x.reason} onRecord={editable?()=>onRecord({kind:'collect',seedType:'normal',color:SPECIES_ORDER.indexOf(x.species),category:x.category}):undefined} recordLabel="登記取得"/>)}</details>}</TaskCard>
- </div>}</>
+ </div></>}
+ </>
 }
 const SPECIES_ORDER=['red','yellow','blue','purple','white','winged','rock','ice'];
