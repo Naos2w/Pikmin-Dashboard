@@ -7,7 +7,7 @@ export type Decision='keep'|'hold'|'grow'|'review'|'release'|'reserve';
 export type Roster={id:string;ordinal:number;species:Species;category:string;series:string|null;display:string;decision:Decision;reason:string;difficulty:Difficulty;hearts:number|null;assessment:Assessment|null};
 export type Candidate={id:string;ordinal:number;species:Species;category:string;series:string|null;label:string;location:string;hearts:number;tier:'primary'|'reserve';basis:string;keeperOrdinals:number[];difficulty:Difficulty};
 export type Missing={category:string;series:string;species:Species;name:string;difficulty:Difficulty;status:'uncertain'|'notObserved'};
-export type SmartAccount={rosterTotal:number;observedAt:string;stored:number;planted:number;ready:number;seedlings:Seed[];roster:Roster[];candidates:Candidate[];missing:Missing[];plannedIds:string[];freeSlotsAtBaseline:number;desiredBuffer:number;releaseTarget:number};
+export type SmartAccount={rosterTotal:number;observedAt:string;stored:number;planted:number;ready:number;seedlings:Seed[];roster:Roster[];candidates:Candidate[];missing:Missing[];plannedIds:string[];freeSlotsAtBaseline:number;desiredBuffer:number;releaseTarget:number;uncertainSpecies?:Species[];pendingGroups?:string[]};
 export type SmartManagement={schema:'smart-inventory-v1';rosterCaptureDate:string;seedCaptureDate:string;accounts:Record<AuditAccountId,SmartAccount>};
 export const ACCOUNTS:AuditAccountId[];
 export function difficulty(category:string):Difficulty;
@@ -17,7 +17,7 @@ export function capacityPlan(free:number,hatches:number,buffer:number,selected:n
 export type ReplacementBatch={grow:Roster[];steps:{seed:Seed;candidates:Candidate[];freeAfter:number}[];deferred:{seed:Seed;reason:string}[];blocked:{candidate:Candidate;reason:string}[];unused:Candidate[];projectedFree:number;releaseCount:number;ignoredHatches:string[]};
 export function candidateBlock(account:SmartAccount,candidate:Candidate):string|null;
 export function buildReplacementBatch(account:SmartAccount,free:number,buffer:number,hatchIds:string[],releaseIds:string[]):ReplacementBatch;
-export type SmartProjection={account:SmartAccount;families:FamilyRow[];rosterChanged:boolean;collectionStale:boolean;confirmedAdditions:number;unresolvedHatches:number;unknownSeeds:number;changeCount:number;pendingGroups:string[];unboundHatches:number};
+export type SmartProjection={account:SmartAccount;families:FamilyRow[];rosterChanged:boolean;collectionStale:boolean;confirmedAdditions:number;unresolvedHatches:number;unknownSeeds:number;changeCount:number;pendingGroups:string[];unboundHatches:number;recordedReleases:number};
 export function projectSmartAccount(account:SmartAccount,families:FamilyRow[],items:import('./manual').SeedItem[],changes:import('./manual').SmartChange[],live:{total:number;seedling?:import('./manual').ManualSeedling}):SmartProjection|null;
 export type AcquisitionAction='acquire'|'growFirst'|'seedFirst'|'verify'|'complete';
 export type AcquisitionRow=Assessment&{id:string;category:string;species:Species;kind:string;label:string;difficulty:Difficulty;action:AcquisitionAction;reason:string;conditions:string|null;seedIds:string[];growOrdinals:number[];pending:boolean};

@@ -129,3 +129,5 @@
  .v2-provenance{margin-top:17px}
 }
 @media(min-width:761px) and (max-width:1020px){.v2-shell{padding:20px}.v2-workspace{grid-template-columns:140px minmax(0,1fr);gap:16px}.v2-action-grid{grid-template-columns:1fr}.v2-task{padding:16px}}
+
+.v2-quick-record{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.v2-quick-record button{display:flex;align-items:center;justify-content:center;gap:7px;text-align:center;min-width:0}.v2-quick-record svg{width:18px;height:18px;flex:none}.v2-quick-record button:disabled{opacity:.5;cursor:not-allowed}@media(max-width:640px){.v2-quick-record{grid-template-columns:repeat(2,minmax(0,1fr))}.v2-quick-record button{font-size:13px}}

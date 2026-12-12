@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
 import {ordinaryReleaseState,normalizeOrdinaryRelease} from './ordinary-release.mjs';
+import {projectSmartAccount,candidateBlock} from '../src/smart-management.mjs';
 import {blankSeedDetails,normalizeSeedAction,applySeedDetails,validateSeedDetails,smartSeedBaseline} from './seed-provenance.mjs';
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, unlinkSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -17,6 +18,8 @@ const eight = a => Array.isArray(a)&&a.length===8&&a.every(integer);
 const readJson = p => JSON.parse(readFileSync(p,'utf8').replace(/^\uFEFF/,''));
 const baseKey = s => (s.at||s.date)+':'+createHash('sha256').update(JSON.stringify(s)).digest('hex').slice(0,16);
 const seedTypes = ['normal','gold','large'];
+const species=['red','yellow','blue','purple','white','winged','rock','ice'];
+const releaseKinds=['unknown','ordinary','unadorned','event'];
 const seedName = (type,color) => type==='normal'?colors[color]:type==='gold'?'金色':'大花苗';
 const unknownField = (type,planted) => type==='gold'?(planted?'plantedGold':'gold'):(planted?'plantedLarge':'large');
 function validateAccount(a,d){
@@ -56,6 +59,28 @@ function normalizeAction(x,a,marks){
     ...(x.kind==='hatch'?{source:x.source,currentEvent:x.currentEvent}:{}),
     summary:x.kind==='collect'?'取得 · '+name+'花苗':x.kind==='plant'?'種植 · '+name+'花苗':'孵化 · '+colors[x.color]+(x.currentEvent?'（當期活動）':'')+' · '+name+'花苗'};
 }
+function normalizeInventoryRelease(x,state){
+  const a=state.current.accounts[x.account];
+  assert(x.confirmed===true,'請確認已在遊戲完成放生。',400);
+  assert(Number.isInteger(x.color)&&x.color>=0&&x.color<8&&Number.isInteger(x.quantity)&&x.quantity>0&&x.quantity<=a.counts[x.color],'放生種類或數量不符目前庫存。',409);
+  const requested=x.releaseDetail;
+  assert(requested&&releaseKinds.includes(requested.kind),'請確認放生飾品狀態。',400);
+  let detail={kind:requested.kind};
+  const base=state.current.smartManagement?.accounts?.[x.account],families=state.current.fullCensus?.accounts?.[x.account]?.families;
+  const projection=base&&families?projectSmartAccount(base,families,state.seedDetails[x.account],state.smartChanges[x.account],a):null;
+  if(requested.candidateId!==undefined){
+    assert(projection&&!projection.collectionStale&&x.quantity===1,'歷史候選已失效，請改用實際顏色登記。',409);
+    const c=projection.account.candidates.find(v=>v.id===requested.candidateId);
+    assert(c&&!candidateBlock(projection.account,c)&&c.species===species[x.color]&&requested.kind===(c.basis==='bare_covered'?'unadorned':'event'),'候選不符或已登記，請重新核對。',409);
+    detail={kind:requested.kind,candidateId:c.id,category:c.category,series:c.series};
+  }else if(requested.kind==='ordinary'){
+    assert(projection&&!projection.collectionStale&&!projection.account.uncertainSpecies?.includes(species[x.color]),'此顏色收藏需重新核對，請先以顏色登記。',409);
+    const f=projection.families.find(v=>v.species===species[x.color]&&v.category===requested.category&&v.series===requested.series);
+    assert(f&&f.ordinary>=x.quantity,'已確認普通飾品數量不足，請核對實際款式。',409);
+    detail={kind:'ordinary',category:f.category,series:f.series};
+  }
+  return {account:x.account,kind:'inventoryRelease',color:x.color,quantity:x.quantity,releaseDetail:detail,summary:'已放生 · '+colors[x.color]+' '+x.quantity+' 隻'+(detail.candidateId?' · #'+detail.candidateId.slice(1):detail.kind==='ordinary'?' · '+detail.category+' / '+detail.series:detail.kind==='unadorned'?' · 未穿戴':detail.kind==='event'?' · 活動飾品':' · 款式待核對')};
+}
 function apply(a,marks,op,d){
   validateAccount(a,d);
   switch(op.kind){
@@ -67,6 +92,14 @@ function apply(a,marks,op,d){
       a.counts[c.color]+=diff;a.total+=diff;
       if(op.marked)marks.push(op.candidate);else marks.splice(marks.indexOf(op.candidate),1);
       delete a.eventEstimate;break;
+    }
+    case 'inventoryRelease': {
+      assert(Number.isInteger(op.color)&&op.color>=0&&op.color<8&&Number.isInteger(op.quantity)&&op.quantity>0&&op.quantity<=a.counts[op.color]&&releaseKinds.includes(op.releaseDetail?.kind),'放生紀錄不符合庫存。',409);
+      a.counts[op.color]-=op.quantity;a.total-=op.quantity;
+      // For an unknown or activity release we can only lower the event minimum;
+      // it is a conservative lower bound, not an exact current-event count.
+      if(a.currentEventMinimum&&['unknown','event'].includes(op.releaseDetail.kind))a.currentEventMinimum[op.color]=Math.max(0,a.currentEventMinimum[op.color]-op.quantity);
+      delete a.decorCounts;delete a.decorSeries;delete a.heartsTotals;delete a.eventEstimate;break;
     }
     case 'ordinaryRelease': {
       assert(Number.isInteger(op.color)&&op.color>=0&&op.color<8&&typeof op.auditId==='string'&&typeof op.candidateId==='string','普通飾品放生紀錄格式不符。',500);
@@ -130,7 +163,7 @@ export function project(d,events){
   const active=relevant.filter(e=>e.kind!=='undo'&&!undone.has(e.id));
   for(const e of active){assert(accountIds.includes(e.account),'操作紀錄帳號不符。',500);const a=current.accounts[e.account];applySeedDetails(a,seedDetails[e.account],e);apply(a,marks[e.account],e,d);validateSeedDetails(a,seedDetails[e.account]);}
   const publicData=d.scanManager?.lease?{...d,scanManager:{...d.scanManager,lease:Object.fromEntries(Object.entries(d.scanManager.lease).filter(([k])=>k!=='tokenHash'))}}:d;
-  return {baseKey:key,revision:events.length,data:publicData,current,marks,seedDetails,smartChanges:Object.fromEntries(accountIds.map(id=>[id,active.filter(e=>e.account===id).map(e=>({id:e.id,kind:e.kind,color:e.color,seedId:e.seedId,decorResult:e.decorResult,currentEvent:e.currentEvent,hatchRecordId:e.hatchRecordId}))])),activeIds:active.map(e=>e.id),ordinaryRelease:ordinaryReleaseState(d,events,current,key),
+  return {baseKey:key,revision:events.length,data:publicData,current,marks,seedDetails,smartChanges:Object.fromEntries(accountIds.map(id=>[id,active.filter(e=>e.account===id).map(e=>({id:e.id,kind:e.kind,color:e.color,seedId:e.seedId,decorResult:e.decorResult,currentEvent:e.currentEvent,hatchRecordId:e.hatchRecordId,quantity:e.quantity,releaseDetail:e.releaseDetail}))])),activeIds:active.map(e=>e.id),ordinaryRelease:ordinaryReleaseState(d,events,current,key),
     latestUndo:Object.fromEntries(accountIds.map(id=>[id,active.findLast(e=>e.account===id)?.id??null])),
     history:events.slice(-300).reverse().map(e=>({...e,archived:e.baseKey!==key&&!carryIds.has(e.id),undone:undone.has(e.id)}))};
 }
@@ -143,7 +176,7 @@ export function transact(d,events,body,now=new Date().toISOString()){
   const x=body.action;assert(x&&accountIds.includes(x.account),'帳號無效。');
   const a=state.current.accounts[x.account];validateAccount(a,d);
   if(x.kind==='release'&&d.lastAttempt?.ordinaryVariantCensus)fail('新版逐款盤點已存在，舊候選索引僅供查閱。',409);
-  const op=x.kind==='ordinaryRelease'?normalizeOrdinaryRelease(x,state):normalizeSeedAction(x,['seedIdentify','seedDecorated'].includes(x.kind)?null:normalizeAction(x,a,state.marks[x.account]),state);
+  const op=x.kind==='inventoryRelease'?normalizeInventoryRelease(x,state):x.kind==='ordinaryRelease'?normalizeOrdinaryRelease(x,state):normalizeSeedAction(x,['seedIdentify','seedDecorated'].includes(x.kind)?null:normalizeAction(x,a,state.marks[x.account]),state);
   if(op.kind==='undo'){
     assert(state.latestUndo[op.account]===op.targetId,'只能復原該帳號最近一筆未復原操作。',409);
   }else if(op.kind==='release'&&state.marks[op.account].includes(op.candidate)===op.marked){

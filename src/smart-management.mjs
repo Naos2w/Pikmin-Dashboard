@@ -39,7 +39,7 @@ export function candidateBlock(account,c){
 export function buildReplacementBatch(account,free,buffer,hatchIds,releaseIds){
  if(!Number.isInteger(free)||free<0||!Number.isInteger(buffer)||buffer<0)throw Error('Invalid replacement capacity');
  const grow=account.roster.filter(x=>x.decision==='grow').sort((a,b)=>priority.indexOf(a.difficulty)-priority.indexOf(b.difficulty)||(a.assessment?.status==='allMissing'?0:1)-(b.assessment?.status==='allMissing'?0:1)||a.ordinal-b.ordinal);
- const growGroups=new Set(grow.map(collectionGroup));
+ const growGroups=new Set([...grow.map(collectionGroup),...(account.pendingGroups??[])]);
  const wanted=new Set(hatchIds),selected=new Set(releaseIds);
  const plannedOrder=new Map(account.plannedIds.map((id,i)=>[id,i]));
  const eligible=account.candidates.filter(x=>selected.has(x.id)&&!candidateBlock(account,x)).sort((a,b)=>(a.tier==='primary'?0:1)-(b.tier==='primary'?0:1)||(a.basis==='bare_covered'?0:1)-(b.basis==='bare_covered'?0:1)||a.hearts-b.hearts||priority.indexOf(b.difficulty)-priority.indexOf(a.difficulty)||a.ordinal-b.ordinal);
@@ -72,7 +72,12 @@ export function projectSmartAccount(account,families,items,changes,live){
  const original=new Map(account.seedlings.map(s=>['baseline-'+s.id,s]));
  if(!Array.isArray(items)||!Array.isArray(changes)||!live?.seedling||!live.seedling.stored||!live.seedling.planted||!account.seedlings.every(s=>items.some(i=>i.id==='baseline-'+s.id)))return null;
  const releases=changes.some(e=>e.kind==='release'||e.kind==='ordinaryRelease');
- const rosterChanged=releases||changes.some(e=>e.kind==='hatch')||live.total!==account.rosterTotal;
+ const inventoryReleases=changes.filter(e=>e.kind==='inventoryRelease');
+ const rosterChanged=releases||inventoryReleases.length>0||changes.some(e=>e.kind==='hatch')||live.total!==account.rosterTotal;
+ const removed=new Set(inventoryReleases.map(e=>e.releaseDetail?.candidateId).filter(Boolean));
+ const uncertainSpecies=new Set(inventoryReleases.filter(e=>e.releaseDetail?.kind==='unknown').map(e=>speciesOrder[e.color]));
+ const anonymousSpecies=new Set(inventoryReleases.filter(e=>!e.releaseDetail?.candidateId).map(e=>speciesOrder[e.color]));
+ const uncertainBare=new Set(inventoryReleases.filter(e=>!e.releaseDetail?.candidateId&&['unknown','unadorned'].includes(e.releaseDetail?.kind)).map(e=>speciesOrder[e.color]));
  const confirmed=new Map(),seen=new Set();
  for(const e of changes){
   if(e.kind!=='hatch'&&e.kind!=='seedDecorated')continue;
@@ -87,8 +92,16 @@ export function projectSmartAccount(account,families,items,changes,live){
   const k=key(v),f=projected.get(k)??{...v,count:0,ordinary:0,rare:0,familyOnly:0};
   f.ordinary++;f.count++;projected.set(k,f);
  }
- const nextFamilies=[...projected.values()];
- const assessment=(category,species)=>releases?unknownAssessment:collectionAssessment(nextFamilies,category,species);
+ // Explicitly confirmed ordinary releases affect exactly one known family.
+ // Unknown releases never guess the decor; only that color is marked uncertain.
+ if(!releases)for(const e of inventoryReleases){
+  if(e.releaseDetail?.kind!=='ordinary')continue;
+  const k=key({...e.releaseDetail,species:speciesOrder[e.color]}),f=projected.get(k);
+  if(!f||!Number.isInteger(e.quantity)||e.quantity<=0||f.ordinary<e.quantity)return null;
+  f.ordinary-=e.quantity;f.count-=e.quantity;
+ }
+ const nextFamilies=[...projected.values()].filter(v=>v.count>0);
+ const assessment=(category,species)=>releases||uncertainSpecies.has(species)?unknownAssessment:collectionAssessment(nextFamilies,category,species);
  const seedlings=items.filter(i=>i.stage==='stored'||i.stage==='planted').map(i=>{
   const old=original.get(i.id),species=i.seedType==='gold'?'gold':i.seedType==='large'&&i.detail.knownColor==null?'large':speciesOrder[i.seedType==='normal'?i.color:i.detail.knownColor];
   const category=i.detail.category,planted=i.stage==='planted',isEvent=category==='event',a=isEvent?{...unknownAssessment,status:'eventUnknown'}:assessment(category,species);
@@ -97,8 +110,10 @@ export function projectSmartAccount(account,families,items,changes,live){
  const f=live.seedling,stored=f.stored.reduce((s,n)=>s+n,0)+f.gold+f.large,planted=f.planted.reduce((s,n)=>s+n,0)+(f.plantedGold??0)+(f.plantedLarge??0);
  const trackedStored=seedlings.filter(s=>!s.planted).length,trackedPlanted=seedlings.length-trackedStored;
  if(trackedStored>stored||trackedPlanted>planted||seedlings.some(s=>!s.species)||new Set(seedlings.map(s=>s.id)).size!==seedlings.length)return null;
- const missing=releases?account.missing:targets.flatMap(v=>{const f=projected.get(key(v));return !f?.ordinary?[{category:v.category,series:v.series,species:v.species,name:v.name,difficulty:difficulty(v.category),status:f?.count?'uncertain':'notObserved'}]:[];});
- const roster=releases?account.roster:account.roster.map(r=>{
+ const missing=releases?account.missing:targets.flatMap(v=>{const f=projected.get(key(v));return uncertainSpecies.has(v.species)?[]:!f?.ordinary?[{category:v.category,series:v.series,species:v.species,name:v.name,difficulty:difficulty(v.category),status:f?.count?'uncertain':'notObserved'}]:[];});
+ const roster=releases?account.roster:account.roster.filter(r=>!removed.has(r.id)).map(r=>{
+  const affected=uncertainSpecies.has(r.species)||(r.assessment&&uncertainBare.has(r.species))||inventoryReleases.some(e=>!e.releaseDetail?.candidateId&&speciesOrder[e.color]===r.species&&((e.releaseDetail?.kind==='ordinary'&&r.category===e.releaseDetail.category&&r.series===e.releaseDetail.series&&!r.assessment)||(e.releaseDetail?.kind==='event'&&!r.assessment&&!variantMap.has(key(r)))));
+  if(affected)return {...r,decision:'review',reason:'此個體可能已放生，需重新核對身分',assessment:r.assessment?assessment(r.category,r.species):null};
   if(!r.assessment)return r;
   const a=assessment(r.category,r.species);
   if(!['grow','review'].includes(r.decision))return {...r,assessment:a};
@@ -107,10 +122,14 @@ export function projectSmartAccount(account,families,items,changes,live){
  });
  const plannedIds=changes.length?seedlings.filter(x=>x.ready||['allMissing','potential'].includes(x.status)).slice(0,account.plannedIds.length).map(x=>x.id):account.plannedIds;
  const unresolvedHatches=changes.filter(e=>e.kind==='hatch'&&!confirmed.has(e.id)).length;
- const pendingGroups=[...new Set(items.filter(i=>i.stage==='hatched'&&!i.currentEvent&&i.result?.status!=='decorated'&&Number.isInteger(i.hatchedColor)&&categoryNames.has(i.detail.category)).map(i=>collectionGroup({category:i.detail.category,species:speciesOrder[i.hatchedColor]})))];
+ const pendingGroups=[...new Set([
+  ...items.filter(i=>i.stage==='hatched'&&!i.currentEvent&&i.result?.status!=='decorated'&&Number.isInteger(i.hatchedColor)&&categoryNames.has(i.detail.category)).map(i=>collectionGroup({category:i.detail.category,species:speciesOrder[i.hatchedColor]})),
+  ...account.roster.filter(r=>r.assessment&&!removed.has(r.id)&&uncertainBare.has(r.species)).map(collectionGroup)
+ ])];
  const boundHatches=new Set(items.filter(i=>i.stage==='hatched'&&(i.detail.category==='event'||(categoryNames.has(i.detail.category)&&Number.isInteger(i.hatchedColor)))).map(i=>i.hatchRecordId));
  const unboundHatches=changes.filter(e=>e.kind==='hatch'&&!e.currentEvent&&!confirmed.has(e.id)&&!boundHatches.has(e.id)).length;
- return {account:{...account,stored,planted,ready:seedlings.filter(x=>x.ready).length,seedlings,roster,missing,plannedIds},families:nextFamilies,rosterChanged,collectionStale:releases,confirmedAdditions:confirmed.size,unresolvedHatches,unknownSeeds:stored+planted-seedlings.length,changeCount:changes.length,pendingGroups,unboundHatches};
+ const candidates=account.candidates.filter(c=>!removed.has(c.id)&&!anonymousSpecies.has(c.species));
+ return {account:{...account,stored,planted,ready:seedlings.filter(x=>x.ready).length,seedlings,roster,candidates,missing,plannedIds,uncertainSpecies:[...uncertainSpecies],pendingGroups},families:nextFamilies,rosterChanged,collectionStale:releases,confirmedAdditions:confirmed.size,unresolvedHatches,unknownSeeds:stored+planted-seedlings.length,changeCount:changes.length,pendingGroups,unboundHatches,recordedReleases:inventoryReleases.reduce((n,e)=>n+e.quantity,0)};
 }
 
 // A category/color is an acquisition opportunity, not a guaranteed exact decor.
@@ -128,7 +147,7 @@ export function buildAcquisitionPlan(account,families,{seedCapacity=30,stale=fal
   const a=collectionAssessment(families,g.category,g.species),pots=seeds.get(k)??[],individuals=grow.get(k)??[];
   const conditions=g.kind==='weather'?'依遊戲天氣條件取得':g.kind==='regional'?'日本地區限定，旅行時再安排':null;
   let action,reason;
-  if(stale){action='verify';reason='收藏基準需重新核對';}
+  if(stale||account.uncertainSpecies?.includes(g.species)){action='verify';reason='收藏基準需重新核對';}
   else if(a.status==='alreadyHeld'){action='complete';reason='此來源同色普通款已全數確認';}
   else if(individuals.length||pending.has(k)){action='growFirst';reason='已有待培養或孵化結果待核對的同來源同色個體';}
   else if(pots.length){action='seedFirst';reason='已有同來源同色花苗，先處理現有花苗再評估';}

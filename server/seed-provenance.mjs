@@ -68,7 +68,7 @@ export function normalizeSeedAction(x,op,state){
  }
  if(x.kind==='seedDecorated'){
   const item=state.seedDetails?.[x.account]?.find(p=>p.id===x.seedId);
-  assert(item&&item.stage==='hatched'&&item.result?.status==='unadorned'&&!item.currentEvent,'此個體沒有可連動的未佩戴孵化紀錄。');
+  assert(item&&item.stage==='hatched'&&item.result?.status==='unadorned'&&!item.currentEvent&&!item.identityUncertain,'此個體沒有可連動的未佩戴孵化紀錄。');
   assert(x.confirmed===true,'請先確認遊戲已實際取得飾品。',400);
   const actual=result({status:'decorated',category:x.category,series:x.series},item.hatchedColor);
   assert(item.detail.category==='other'||item.detail.category===actual.category,'與原花苗來源分類不符，請先核對。');
@@ -102,8 +102,15 @@ export function applySeedDetails(a,items,op){
  }
  if(op.kind==='seedDecorated'){
   const item=items.find(p=>p.id===op.seedId);
-  assert(item&&item.stage==='hatched'&&item.result?.status==='unadorned'&&!item.currentEvent&&item.hatchedColor===op.color,'孵化紀錄已變更。');
+  assert(item&&item.stage==='hatched'&&item.result?.status==='unadorned'&&!item.currentEvent&&!item.identityUncertain&&item.hatchedColor===op.color,'孵化紀錄已變更。');
   item.result=result(op.decorResult,op.color);item.decoratedAt=op.at;return;
+ }
+ if(op.kind==='inventoryRelease'){
+  // A quantity-only release cannot identify which linked hatch was removed.
+  // Preserve its history but never let an ambiguous individual be recorded as a new decor.
+  if(!op.releaseDetail?.candidateId&&['unknown','unadorned'].includes(op.releaseDetail?.kind))
+   for(const p of items)if(p.stage==='hatched'&&p.hatchedColor===op.color&&!p.currentEvent&&p.result?.status!=='decorated')p.identityUncertain=true;
+  return;
  }
  if(op.kind!=='plant'&&op.kind!=='hatch')return;
  const stage=op.kind==='plant'?'stored':op.source;

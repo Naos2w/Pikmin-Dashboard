@@ -8,7 +8,7 @@ import {SpeciesIcon} from './visual-icons';
 import {readAudit} from './ordinary-audit-model';
 import {FullCensusOverview,FullCensusInventory,type FullCensus} from './full-census';
 import {SmartInventory} from './smart-inventory';
-import {TodayWorkspace,CapacitySummary,WorkspaceIcon,type CollectionMode} from './workspace-v2';
+import {TodayWorkspace,CapacitySummary,WorkspaceIcon,QuickRecordActions,type CollectionMode} from './workspace-v2';
 import {projectSmartAccount,type SmartManagement,type SmartProjection} from './smart-management.mjs';
 import {AuditOverview,ReleaseManagement} from './ordinary-audit';
 import {CatalogNeeds,DecorWorkspace,SeedInventory} from './catalog';
@@ -59,7 +59,7 @@ function App(){
  async function submit(action:RecordAction){
   if(busyRef.current||!online||!syncRef.current||date!=='latest')return;
   busyRef.current=true;setBusy(true);setFeedback('');++seq.current;
-  try{const state=syncRef.current;const res=await apiFetch('./api/action',{method:'POST',headers:{'Content-Type':'application/json','X-Pikmin-Action':'1'},body:JSON.stringify({requestId:crypto.randomUUID(),baseKey:state.baseKey,revision:state.revision,action})});const payload=await res.json();if(!res.ok)throw new Error(payload.error||'HTTP '+res.status);accept(payload);setFeedback('已儲存並同步至所有裝置。');}
+  try{const state=syncRef.current;const res=await apiFetch('./api/action',{method:'POST',headers:{'Content-Type':'application/json','X-Pikmin-Action':'1'},body:JSON.stringify({requestId:crypto.randomUUID(),baseKey:state.baseKey,revision:state.revision,action})});const payload=await res.json();if(!res.ok)throw new Error(payload.error||'HTTP '+res.status);accept(payload);setRecordEntry(v=>({serial:v.serial+1}));setFeedback('已儲存並同步至所有裝置，今日建議已重新計算。');}
   catch(e){setFeedback('未能確認操作：'+String(e)+'。請核對最新紀錄，不要重複登記。');setOnline(false);}
   finally{busyRef.current=false;setBusy(false);void load();}
  }
@@ -124,13 +124,13 @@ function App(){
 
  </>}
  {tab==='smart'&&(smart&&smartCensus?<TodayWorkspace a={smart.accounts[account]} families={smartCensus.accounts[account].families} projection={projection} stale={smartStale} editable={editable} total={a.total} capacity={data.capacity} seedCapacity={data.seedCapacity} items={seedItems} onCollection={openCollection} onRecord={openRecord}/>:<section className="panel"><h2>今天要做什麼</h2><p className="footnote">此快照尚無智慧整理資料。可查看原有收藏或切換至最新盤點。</p><div className="v2-subnav"><button onClick={()=>navigate('decor')}>查看收藏</button><button onClick={()=>setDate('latest')}>回到目前狀態</button></div></section>)}
- {tab==='collection'&&(smart&&smartCensus?<SmartInventory key={smartKey+'|'+collectionEntry.serial} data={smart} census={smartCensus} account={account} capacity={data.capacity} seedCapacity={data.seedCapacity} currentTotal={a.total} stale={smartStale} projection={projection} initialMode={collectionEntry.mode} initialFilter={collectionEntry.filter} collectionOnly/>:<section className="panel"><p>此快照沒有智慧清單，請查看原始圖鑑。</p><button className="refresh" onClick={()=>navigate('decor')}>飾品圖鑑 →</button></section>)}
+ {tab==='collection'&&(smart&&smartCensus?<SmartInventory key={smartKey+'|'+collectionEntry.serial} data={smart} census={smartCensus} account={account} capacity={data.capacity} seedCapacity={data.seedCapacity} currentTotal={a.total} stale={smartStale} projection={projection} initialMode={collectionEntry.mode} initialFilter={collectionEntry.filter} collectionOnly onOpenRecord={editable?openRecord:undefined} recordItems={seedItems}/>:<section className="panel"><p>此快照沒有智慧清單，請查看原始圖鑑。</p><button className="refresh" onClick={()=>navigate('decor')}>飾品圖鑑 →</button></section>)}
  {tab==='decor'&&<>{census?<FullCensusInventory key={account+'|'+date} census={census} account={account}/>:<DecorWorkspace key={account+'|'+date} view={audit} account={account}/>}</>}
  {tab==='plan'&&<>
-  {smart&&<p className="footnote view-note">可登記取得、種植、拔起及有來源紀錄的孵化個體完成飾品。原始盤點個體的放生、培養完成仍需核對身分或重新盤點。</p>}
-  <Section title="記錄培養進度" desc="在遊戲完成取得、種植或拔起後，再登記一株。這裡只更新管理網站，不會操作遊戲。"><ManualForm key={account+'|'+date+'|'+recordEntry.serial} prefill={recordEntry.prefill} account={account} items={seedItems} seeds={seedlings} total={a.total} capacity={data.capacity} seedCapacity={data.seedCapacity} disabled={!editable} onRecord={action=>void submit(action)}/><div className="undo-row"><button className="refresh" disabled={!editable||!lastUndo} onClick={undo}>復原此帳號最近一筆</button></div></Section>
+  {smart&&<p className="footnote view-note">可同步放生、取得、種植及拔起，也可登記有來源紀錄的個體取得飾品。未知款式只記錄確認的事實；歷史個體仍須核對。</p>}
+  <Section title="同步遊戲操作" desc="在遊戲完成放生、取得花苗、種植或拔起後登記。這裡只更新雲端紀錄，不會操作遊戲。"><QuickRecordActions editable={editable} onRecord={openRecord}/><ManualForm key={account+'|'+date+'|'+recordEntry.serial} prefill={recordEntry.prefill} account={account} counts={a.counts} releaseFamilies={projection&&!projection.collectionStale?projection.families:[]} uncertainSpecies={projection?.account.uncertainSpecies} items={seedItems} seeds={seedlings} total={a.total} capacity={data.capacity} seedCapacity={data.seedCapacity} disabled={!editable} onRecord={action=>void submit(action)}/><div className="undo-row"><button className="refresh" disabled={!editable||!lastUndo} onClick={undo}>復原此帳號最近一筆</button></div></Section>
   <Section title="本帳號最近操作"><RecordHistory entries={(sync?.history??[]).filter(e=>e.account===account).slice(0,8)}/><button className="refresh" onClick={()=>navigate('history')}>查看完整紀錄 →</button></Section>
-  <details className="v2-record-extra" open={seedItems.some(x=>x.stage==='hatched'&&x.result?.status==='unadorned')}><summary>花苗履歷與培養完成紀錄</summary><SeedInventory key={account+'|'+date} view={audit} account={account} seeds={seedlings} items={seedItems} editable={editable} onRecord={action=>void submit(action)}/></details>
+  <details className="v2-record-extra" open={seedItems.some(x=>x.stage==='hatched'&&x.result?.status==='unadorned'&&!x.identityUncertain)}><summary>花苗履歷與培養完成紀錄</summary><SeedInventory key={account+'|'+date} view={audit} account={account} seeds={seedlings} items={seedItems} editable={editable} onRecord={action=>void submit(action)}/></details>
   <details className="v2-record-extra"><summary>進階培養缺額與歷史統計</summary>
   {census?<FullCensusInventory key={account+'|'+date} census={census} account={account} initialMode="missing"/>:<CatalogNeeds view={audit} account={account} onOpen={()=>navigate('decor')}/>}
   <div className="plan-grid"><div className="metric"><span>現有庫存</span><strong>{a.total}<small>/{data.capacity}</small></strong></div><div className="metric"><span>尚須孵化（最低）</span><strong>{needs?sum(needs):'—'}<small> 隻</small></strong></div><div className="metric"><span>需再取得（最低）</span><strong>{missing?sum(missing):'—'}<small> 株</small></strong></div></div>
@@ -142,7 +142,7 @@ function App(){
   <div className="panel"><button className="detail-link" onClick={()=>navigate('release')}>查看放生管理（{census?'僅重複候選組，尚無核准個體':audit?'非最愛候選 '+audit.census.accounts[account].nonfavoriteCandidates+' 隻':'尚有 '+(candidateCount-marked.length)+' 隻'}）→</button></div>
  </>}
  {tab==='release'&&<>
-  {smart&&smartCensus&&<SmartInventory key={smartKey+'|release'} data={smart} census={smartCensus} account={account} capacity={data.capacity} seedCapacity={data.seedCapacity} currentTotal={a.total} stale={smartStale} projection={projection} initialMode="release" collectionOnly/>}
+  {smart&&smartCensus&&<SmartInventory key={smartKey+'|release'} data={smart} census={smartCensus} account={account} capacity={data.capacity} seedCapacity={data.seedCapacity} currentTotal={a.total} stale={smartStale} projection={projection} initialMode="release" collectionOnly onOpenRecord={editable?openRecord:undefined} recordItems={seedItems}/>}
   {census?<FullCensusInventory key={account+'|'+date} census={census} account={account} initialMode="duplicates" release/>:<>
   {audit&&<ReleaseManagement key={account} view={audit} account={account} capacity={data.capacity} reserve={data.reserve} editable={editable} onRecord={(auditId,candidateId)=>void submit({account,kind:'ordinaryRelease',auditId,candidateId,confirmed:true})} undoId={releaseUndo} onUndo={undo}/>}
   {audit&&<p className="footnote view-note">以下為舊快照的放生紀錄，只供核對；不使用舊索引標記新版候選。</p>}
