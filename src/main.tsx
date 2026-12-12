@@ -49,6 +49,8 @@ function App(){
  const [data,setData]=useState<Data|null>(null),[error,setError]=useState(''),[tab,setTab]=useState<Page>('smart'),[account,setAccount]=useState<ID>('main'),[date,setDate]=useState('latest');
  const [sync,setSync]=useState<SyncState<Data,Snapshot>|null>(null),[online,setOnline]=useState(false),[busy,setBusy]=useState(false),[feedback,setFeedback]=useState(''),[syncError,setSyncError]=useState('');
  const syncRef=useRef<SyncState<Data,Snapshot>|null>(null), busyRef=useRef(false),seq=useRef(0);
+ const [pendingAction,setPendingAction]=useState<RecordAction|null>(null);
+ const [feedbackKind,setFeedbackKind]=useState<'success'|'error'>('success');
  const settingsRef=useRef<HTMLDetailsElement>(null);
  const [collectionEntry,setCollectionEntry]=useState<{mode:CollectionMode;filter:string;serial:number}>({mode:'roster',filter:'grow',serial:0});
  const [recordEntry,setRecordEntry]=useState<{prefill?:RecordPrefill;serial:number}>({serial:0});
@@ -58,10 +60,10 @@ function App(){
  function accept(s:SyncState<Data,Snapshot>){if(s.data.schemaVersion!==1||!s.current||!s.marks)throw new Error('同步資料格式不符');syncRef.current=s;setSync(s);setData(s.data);setOnline(true);setSyncError('');setError('');}
  async function submit(action:RecordAction){
   if(busyRef.current||!online||!syncRef.current||date!=='latest')return;
-  busyRef.current=true;setBusy(true);setFeedback('');++seq.current;
-  try{const state=syncRef.current;const res=await apiFetch('./api/action',{method:'POST',headers:{'Content-Type':'application/json','X-Pikmin-Action':'1'},body:JSON.stringify({requestId:crypto.randomUUID(),baseKey:state.baseKey,revision:state.revision,action})});const payload=await res.json();if(!res.ok)throw new Error(payload.error||'HTTP '+res.status);accept(payload);setRecordEntry(v=>({serial:v.serial+1}));setFeedback('已儲存並同步至所有裝置，今日建議已重新計算。');}
-  catch(e){setFeedback('未能確認操作：'+String(e)+'。請核對最新紀錄，不要重複登記。');setOnline(false);}
-  finally{busyRef.current=false;setBusy(false);void load();}
+  busyRef.current=true;setBusy(true);setPendingAction(action);setFeedback('');++seq.current;
+  try{const state=syncRef.current;const res=await apiFetch('./api/action',{method:'POST',headers:{'Content-Type':'application/json','X-Pikmin-Action':'1'},body:JSON.stringify({requestId:crypto.randomUUID(),baseKey:state.baseKey,revision:state.revision,action})});const payload=await res.json();if(!res.ok)throw new Error(payload.error||'HTTP '+res.status);accept(payload);setRecordEntry(v=>({serial:v.serial+1}));setFeedbackKind('success');setFeedback(action.kind==='undo'?'已復原網站紀錄，庫存及建議已重新計算。':'已儲存並同步至所有裝置，今日建議已重新計算。');}
+  catch(e){setFeedbackKind('error');setFeedback('未能確認操作：'+String(e)+'。請核對最新紀錄，不要重複登記。');setOnline(false);}
+  finally{busyRef.current=false;setBusy(false);setPendingAction(null);void load();}
  }
  async function load(resetDate=false){
   if(busyRef.current)return;const ticket=++seq.current;
@@ -87,9 +89,10 @@ function App(){
  const audit=!census&&!old?readAudit(data.lastAttempt,sync?.revision??null,latest.at||latest.date,sync?.ordinaryRelease):null;
  const editable=!old&&online&&!!sync&&!busy;const marked=!old&&sync?sync.marks[account]:[];const candidateCount=a.releaseCandidates?.length??0;
  const lastUndo=!old&&sync?sync.latestUndo[account]:null;
+ const latestOperation=lastUndo?sync?.history.find(e=>e.account===account&&e.id===lastUndo&&!e.archived&&!e.undone):undefined;
  const undo=()=>{if(lastUndo)void submit({account,kind:'undo',targetId:lastUndo});};
  const releaseUndo=lastUndo&&sync?.history.some(e=>e.id===lastUndo&&e.kind==='ordinaryRelease'&&!e.undone&&!e.archived)?lastUndo:null;
- const accountSwitch=<div className="account-switch" aria-label="選擇帳號">{ACCOUNTS.map(x=><button className={account===x.id?'active':''} key={x.id} aria-pressed={account===x.id} onClick={()=>{setAccount(x.id);setFeedback('');setRecordEntry(v=>({serial:v.serial+1}))}}>{x.name}</button>)}</div>;
+ const accountSwitch=<div className="account-switch" aria-label="選擇帳號">{ACCOUNTS.map(x=><button className={account===x.id?'active':''} key={x.id} aria-pressed={account===x.id} disabled={busy} onClick={()=>{setAccount(x.id);setFeedback('');setRecordEntry(v=>({serial:v.serial+1}))}}>{x.name}</button>)}</div>;
  const detail=validCounts(a), seedlings=a.seedling&&validSeeds(a.seedling)?a.seedling:undefined;
  const seedItems=!old?(sync?.seedDetails?.[account]??[]):[];
  const needs=detail&&!census?data.targets.map((t,i)=>Math.max(deficit(t,a.counts![i]-(a.currentEventMinimum?.[i]??0)),decor.ordinary?deficit(ordinaryTargets.transition[i],decor.ordinary[i]):0)):null;
@@ -105,11 +108,11 @@ function App(){
  <button className="refresh" onClick={()=>openCollection('batch')}>替換試算與容量緩衝 →</button><button className="refresh" onClick={()=>navigate('overview')}>三帳號庫存總覽 →</button><button className="refresh" onClick={()=>navigate('scan')}>盤點管理 →</button>
  <p className="footnote">最近完整盤點：{formatTime(latest.at||latest.date)}<br/>{formatTime(data.lastAttempt.at)} · {data.lastAttempt.detail}</p></div></details></header>
  <div className="v2-workspace"><aside className="v2-sidebar"><p className="v2-side-label">管理</p>{nav('桌面主要功能')}<p className="v2-side-note">簡單管理收藏。<br/>所有紀錄以遊戲實際結果為準。</p></aside>
- <div className="v2-main"><div className="v2-accountbar">{accountSwitch}<span className={'v2-sync '+(online?'':'offline')} role="status"><i/>{old?'歷史快照':online?'手動紀錄已同步':'紀錄服務離線'}{!old&&sync?' · '+sync.activeIds.length+' 筆操作':''}</span></div>
+ <div className="v2-main"><div className="v2-accountbar">{accountSwitch}<span className={'v2-sync '+(busy?'syncing':online?'':'offline')} role="status"><i/>{old?'歷史快照':busy?'正在同步…':online?'雲端已同步':'紀錄服務離線'}{!old&&sync&&!busy?' · '+(sync.smartChanges?.[account]?.length??sync.activeIds.length)+' 筆操作':''}</span></div>
  <CapacitySummary total={a.total} capacity={data.capacity} stored={seedStored} seedCapacity={data.seedCapacity} planted={seedPlanted} ready={smart?.accounts[account].ready}/>
  {error&&<div className="notice">更新失敗：{error}。目前保留上次讀取的資料。</div>}
  {!online&&<p className="notice">{syncError||'紀錄服務暫時離線，僅可查看資料。'}</p>}
- {feedback&&<p className="notice" role="status">{feedback}</p>}
+ {feedback&&<div className={feedbackKind==='success'?'v2-feedback is-success':'notice'} role={feedbackKind==='success'?'status':'alert'}><span>{feedbackKind==='success'&&<WorkspaceIcon name="check"/>}{feedback}</span><button className="v2-dismiss" aria-label="關閉提示" onClick={()=>setFeedback('')}><WorkspaceIcon name="close"/></button></div>}
  {old&&<div className="notice">目前查看原始盤點快照，僅供查閱。 <button className="audit-link" onClick={()=>{setDate('latest');setFeedback('')}}>回到目前狀態</button></div>}
  {primaryView==='collection'&&<><div className="v2-page-title"><div><h2>我的收藏</h2><p>查詢完整個體、花苗、缺款與重複飾品。</p></div></div><div className="v2-subnav" role="group" aria-label="收藏工具">{([['collection','智慧清單'],['decor','飾品圖鑑'],['release','詳細整理'],['overview','庫存總覽']] as const).map(([id,label])=><button key={id} className={tab===id?'active':''} aria-pressed={tab===id} onClick={()=>id==='collection'?openCollection('roster','grow'):navigate(id)}>{label}</button>)}</div>{census&&!old&&sync?.activeIds.length&&<p className="notice">原始逐款盤點仍保留歷史狀態，智慧清單依已確認紀錄重算。</p>}</>}
  {primaryView==='record'&&<><div className="v2-page-title"><div><h2>操作紀錄</h2><p>完成遊戲操作後才登記。</p></div></div><div className="v2-subnav" role="group" aria-label="紀錄工具">{([['plan','登記進度'],['history','歷史紀錄'],['scan','盤點管理']] as const).map(([id,label])=><button key={id} className={tab===id?'active':''} aria-pressed={tab===id} onClick={()=>id==='plan'?openRecord():navigate(id)}>{label}</button>)}</div></>}
@@ -123,7 +126,7 @@ function App(){
   <Section title="八色庫存比較" desc="以下為所有已孵化個體（含活動款），不是已完成的常駐滿金心數量。"><div className="table-wrap"><table><thead><tr><th>種類</th><th>常駐目標</th>{ACCOUNTS.map(x=><th key={x.id}>{x.name}</th>)}</tr></thead><tbody>{COLORS.map((c,i)=><tr key={c.label}><td><Dot i={i}/></td><td>{data.targets[i]}</td>{ACCOUNTS.map(x=>{const k=snap.accounts[x.id];const n=validCounts(k)?k.counts![i]:null;const d=n===null?null:n-data.targets[i];return <td key={x.id}><span className="number">{n??'—'}</span>{d!==null&&<span className={'diff '+(d<0?'negative':d>0?'surplus':'neutral')}>{d>0?'+'+d:d===0?'達標':d}</span>}</td>})}</tr>)}</tbody><tfoot><tr><td>總計</td><td>{sum(data.targets)}</td>{ACCOUNTS.map(x=><td key={x.id}>{snap.accounts[x.id].total}</td>)}</tr></tfoot></table></div><p className="footnote">{snap.note}</p></Section>
 
  </>}
- {tab==='smart'&&(smart&&smartCensus?<TodayWorkspace a={smart.accounts[account]} projection={projection} stale={smartStale} editable={editable} total={a.total} capacity={data.capacity} items={seedItems} plan={!old&&online?sync?.dailyPlan:null} account={account} onComplete={action=>void submit(action)} onCollection={openCollection} onRecord={openRecord}/>:<section className="panel"><h2>今天要做什麼</h2><p className="footnote">此快照尚無智慧整理資料。可查看原有收藏或切換至最新盤點。</p><div className="v2-subnav"><button onClick={()=>navigate('decor')}>查看收藏</button><button onClick={()=>setDate('latest')}>回到目前狀態</button></div></section>)}
+ {tab==='smart'&&(smart&&smartCensus?<TodayWorkspace a={smart.accounts[account]} projection={projection} stale={smartStale} editable={editable} total={a.total} capacity={data.capacity} items={seedItems} plan={!old&&online?sync?.dailyPlan:null} account={account} latestOperation={latestOperation} lastUndo={lastUndo} pendingAction={pendingAction} onComplete={action=>void submit(action)} onUndo={targetId=>{if(targetId===lastUndo)void submit({account,kind:'undo',targetId})}} onCollection={openCollection} onRecord={openRecord}/>:<section className="panel"><h2>今天要做什麼</h2><p className="footnote">此快照尚無智慧整理資料。可查看原有收藏或切換至最新盤點。</p><div className="v2-subnav"><button onClick={()=>navigate('decor')}>查看收藏</button><button onClick={()=>setDate('latest')}>回到目前狀態</button></div></section>)}
  {tab==='collection'&&(smart&&smartCensus?<SmartInventory key={smartKey+'|'+collectionEntry.serial} data={smart} census={smartCensus} account={account} capacity={data.capacity} seedCapacity={data.seedCapacity} currentTotal={a.total} stale={smartStale} projection={projection} initialMode={collectionEntry.mode} initialFilter={collectionEntry.filter} collectionOnly onOpenRecord={editable?openRecord:undefined} recordItems={seedItems}/>:<section className="panel"><p>此快照沒有智慧清單，請查看原始圖鑑。</p><button className="refresh" onClick={()=>navigate('decor')}>飾品圖鑑 →</button></section>)}
  {tab==='decor'&&<>{census?<FullCensusInventory key={account+'|'+date} census={census} account={account}/>:<DecorWorkspace key={account+'|'+date} view={audit} account={account}/>}</>}
  {tab==='plan'&&<>
