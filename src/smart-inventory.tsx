@@ -22,7 +22,7 @@ const t=(v:string)=>v.slice(0,16).replace('T',' ');
 function Metric({label,value,sub}:{label:string;value:number|string;sub?:string}){return <div className="audit-metric"><span>{label}</span><strong>{value}</strong>{sub&&<small>{sub}</small>}</div>}
 function Species({value}:{value:Species|'gold'|'large'}){return <span className="audit-species">{value==='gold'||value==='large'?<i style={{background:value==='gold'?'#c8a148':'#9ca3af'}}/>:<SpeciesIcon species={value}/>} {color(value)}</span>}
 function AssessmentText({row}:{row:Assessment}){return <div className="smart-details"><strong>{STATUS[row.status]}</strong>{!!row.missing.length&&<span>未觀察：{row.missing.join('、')}</span>}{!!row.uncertain.length&&<span>普通款未確認：{row.uncertain.join('、')}</span>}{!!row.held.length&&<span>已確認：{row.held.join('、')}</span>}</div>}
-export function SmartInventory({data,census,account,capacity,currentTotal,stale,projection,seedCapacity=30,onOpenRecord,recordItems=[],initialMode='daily',initialFilter='all',collectionOnly=false}:{data:SmartManagement;census:FullCensus;account:AuditAccountId;capacity:number;currentTotal:number;stale:boolean;projection?:SmartProjection|null;seedCapacity?:number;onOpenRecord?:(prefill?:RecordPrefill)=>void;recordItems?:SeedItem[];initialMode?:Mode;initialFilter?:string;collectionOnly?:boolean}){
+export function SmartInventory({data,census,account,capacity,currentTotal,stale,projection,seedCapacity=30,onOpenRecord,recordItems=[],preferredSpecies=[],initialMode='daily',initialFilter='all',collectionOnly=false}:{data:SmartManagement;census:FullCensus;account:AuditAccountId;capacity:number;currentTotal:number;stale:boolean;projection?:SmartProjection|null;seedCapacity?:number;onOpenRecord?:(prefill?:RecordPrefill)=>void;recordItems?:SeedItem[];preferredSpecies?:Species[];initialMode?:Mode;initialFilter?:string;collectionOnly?:boolean}){
  const a=data.accounts[account],free=Math.max(0,capacity-currentTotal);
  const rosterStale=stale||!!projection?.rosterChanged;
  const primaryIds=rosterStale?[]:a.candidates.filter(x=>x.tier==='primary'&&!candidateBlock(a,x)).map(x=>x.id);
@@ -30,12 +30,12 @@ export function SmartInventory({data,census,account,capacity,currentTotal,stale,
  const navRef=useRef<HTMLDivElement>(null);
  const listMode=mode!=='daily'&&mode!=='batch';
  const [buffer,setBuffer]=useState(a.desiredBuffer),[hatches,setHatches]=useState<string[]>(a.plannedIds),[releases,setReleases]=useState<string[]>(primaryIds);
- const [extraCategory,setExtraCategory]=useState('themePark'),[extraSpecies,setExtraSpecies]=useState<Species>('red'),[extra,setExtra]=useState<Seed[]>([]),[serial,setSerial]=useState(1);
+ const [extraCategory,setExtraCategory]=useState('battery'),[extraSpecies,setExtraSpecies]=useState<Species>('red'),[extra,setExtra]=useState<Seed[]>([]),[serial,setSerial]=useState(1);
  const seedlings=[...a.seedlings,...extra].sort((x,y)=>seedRank(x)-seedRank(y)||(x.ordinal??999)-(y.ordinal??999));
  const eligibleIds=rosterStale?[]:releases.filter(id=>a.candidates.some(x=>x.id===id&&!candidateBlock(a,x)));
  const calc=capacityPlan(free,hatches.length,buffer,eligibleIds.length);
  const batch=buildReplacementBatch(a,free,buffer,hatches,eligibleIds);
- const acquisition=buildAcquisitionPlan(a,census.accounts[account].families,{seedCapacity,stale,pendingGroups:projection?.pendingGroups,unknownSeeds:projection?.unknownSeeds,unresolvedHatches:projection?.unboundHatches});
+ const acquisition=buildAcquisitionPlan(a,census.accounts[account].families,{seedCapacity,stale,pendingGroups:projection?.pendingGroups,unknownSeeds:projection?.unknownSeeds,unresolvedHatches:projection?.unboundHatches,preferredSpecies});
  const acquireRows=acquisition.rows.filter(x=>matchAcquisition(x));
  function matchAcquisition(x:typeof acquisition.rows[number]){return (kind==='all'||x.category===kind)&&(species==='all'||x.species===species)&&(decision==='all'||x.action===decision)&&(!query.trim()||[x.label,x.category,color(x.species),...x.missing,...x.uncertain,...x.held].join(' ').toLowerCase().includes(query.trim().toLowerCase()));}
  const seedName=(x:Seed)=>x.ready?'成熟待拔・'+color(x.species):color(x.species)+'・'+x.label+(x.ordinal===null?'（手動登記）':' #'+x.ordinal);

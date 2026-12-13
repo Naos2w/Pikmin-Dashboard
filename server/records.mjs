@@ -180,7 +180,7 @@ export function project(d,events,now=new Date().toISOString()){
   if(base.smartManagement?.schema!=='smart-inventory-v1'||base.fullCensus?.schema!=='full-decor-dashboard-v1')return state;
   const window=dailyWindow(now),anchor=dailyAnchor(base,window,now);
   const atCutoff=projectCore(d,events,anchor);
-  return {...state,dailyPlan:buildDailyPlan({data:d,atCutoff,current:state,events,window,anchor})};
+  return {...state,dailyPlan:buildDailyPlan({data:d,atCutoff,current:state,events,window,anchor,now})};
 }
 function resolveRecommendation(x,state){
   assert(x.confirmed===true,'請確認遊戲已實際完成。',400);
@@ -198,7 +198,7 @@ function resolveRecommendation(x,state){
   }
   return {account:x.account,kind:'collect',seedType:'normal',color:species.indexOf(row.target.species),seedDetail:{category:row.target.category}};
 }
-function transactInternal(d,events,body,now,stateInput){
+function transactInternal(d,events,body,now,stateInput,acquisitionState){
   const state=stateInput??project(d,events,now);
   assert(body&&typeof body==='object'&&typeof body.requestId==='string'&&/^[a-zA-Z0-9-]{12,100}$/.test(body.requestId),'請求識別碼無效。');
   const existing=events.find(e=>e.id===body.requestId);
@@ -206,7 +206,7 @@ function transactInternal(d,events,body,now,stateInput){
   assert(body.baseKey===state.baseKey&&body.revision===state.revision,'資料已被其他裝置或新盤點更新，請確認最新數量再操作。',409);
   const requested=body.action;assert(requested&&accountIds.includes(requested.account),'帳號無效。');
   if(requested.kind==='batch'||requested.kind==='undoBatch')return transactBatch(d,events,body,now,state);
-  let x=requested.kind==='completeRecommendation'?resolveRecommendation(requested,state):requested;
+  let x=requested.kind==='completeRecommendation'?resolveRecommendation(requested,acquisitionState??state):requested;
   if(x.kind==='hatch'&&x.eventSeries!==undefined){
     const series=activitySeries(x.eventSeries),item=state.seedDetails[x.account]?.find(p=>p.id===x.seedId);
     assert(series&&series.colors.includes(x.color)&&item?.detail.category==='event','活動飾品或顏色不符，請確認實際孵化結果。',400);
@@ -252,9 +252,13 @@ function transactBatch(d,events,body,now,state){
   assert(actions.length>0&&actions.length<=30,'批次無有效操作。',409);
   const ids=actions.map((_,i)=>i===0?body.requestId:body.requestId+'-'+i);
   assert(!events.some(e=>ids.includes(e.id)),'批次識別碼已使用。',409);
+  // Selected acquisition rows are different source/color opportunities.
+  // Validate them against the original revision once; the server still
+  // checks actual seed capacity for every intermediate collect.
+  const acquisitionState=x.kind==='batch'&&actions.every(a=>a.kind==='completeRecommendation'&&state.dailyPlan?.accounts[x.account]?.acquire.some(r=>r.id===a.recommendationId&&r.status==='pending'))?state:undefined;
   let next=events,live=state;
   for(let i=0;i<actions.length;i++){
-    const out=transactInternal(d,next,{requestId:ids[i],baseKey:live.baseKey,revision:live.revision,action:actions[i]},now,live);
+    const out=transactInternal(d,next,{requestId:ids[i],baseKey:live.baseKey,revision:live.revision,action:actions[i]},now,live,acquisitionState);
     assert(out.events.length===next.length+1,'批次操作未完整登記。',409);
     next=out.events;live=out.state;
     if(x.kind==='batch')Object.assign(next.at(-1),{batchId:body.requestId,batchSize:actions.length,batchIndex:i+1});

@@ -1,4 +1,5 @@
 import React,{useState} from 'react';
+import {ManagementOverview,ActivityOverview} from './management-overview';
 import {CATEGORIES} from './decor-catalog.mjs';
 import {SPECIES_LABEL,type Species} from './ordinary-audit-model';
 import {DecorIcon,SpeciesIcon} from './visual-icons';
@@ -55,7 +56,8 @@ function DailyChecklist({plan,account,editable,lastUndo,latestOperation,pendingA
  const [selected,setSelected]=useState<string[]>([]);
  const all:ChecklistItem[]=[...p.release,...p.acquire],done=countDone(all),pending=countPending(all),paused=all.length-done-pending;
  const action=pendingAction?.account===account?pendingAction:null;
- const latestInList=!!lastUndo&&all.some(r=>r.status==='done'&&r.eventId===lastUndo);
+ const showRows=(rows:ChecklistItem[])=>rows.filter(r=>r.status==='pending');
+ const archivedRows=(rows:ChecklistItem[])=>rows.filter(r=>r.status!=='pending');
  const selectedRows=(rows:ChecklistItem[])=>rows.filter(r=>r.status==='pending'&&selected.includes(r.id));
  const queuedRelease=selectedRows(p.release),queuedAcquire=selectedRows(p.acquire);
  const toggle=(row:ChecklistItem)=>setSelected(v=>v.includes(row.id)?v.filter(id=>id!==row.id):[...v,row.id]);
@@ -65,46 +67,40 @@ function DailyChecklist({plan,account,editable,lastUndo,latestOperation,pendingA
  }
  const pendingFor=(row:ChecklistItem):'check'|'undo'|null=>action?.kind==='completeRecommendation'&&action.recommendationId===row.id&&action.planDate===plan.date?'check':action?.kind==='batch'&&action.actions.some(a=>a.kind==='completeRecommendation'&&a.recommendationId===row.id&&a.planDate===plan.date)?'check':(action?.kind==='undo'||action?.kind==='undoBatch')&&action.targetId===row.eventId?'undo':null;
  const render=(row:ChecklistItem)=><ChecklistRow key={row.id} row={row} editable={editable} selected={row.status==='pending'&&selected.includes(row.id)} pending={pendingFor(row)} lastUndo={lastUndo} undoBatch={(latestOperation?.batchSize??1)>1} onCheck={()=>toggle(row)} onUndo={onUndo}/>;
+ const archived=(rows:ChecklistItem[])=>{const list=archivedRows(rows);return list.length?<details className="daily-completed"><summary>已同步 {countDone(list)} 項{list.length>countDone(list)?' · 暫停 '+(list.length-countDone(list))+' 項':''}</summary>{list.map(render)}</details>:null;};
  const submitBar=(rows:ChecklistItem[],label:string,unit:string)=><div className="batch-select-bar"><div><strong>已選取 {rows.length} {unit}</strong><small>確認已在遊戲完成，再一次同步</small></div><button className="primary-action" disabled={!editable||!rows.length} onClick={()=>void complete(rows)}>{label} {rows.length} {unit}</button></div>;
  return <section className="daily-checklist" aria-label="每日建議清單">
-  <div className="daily-check-heading"><div><h3>{plan.date.slice(5).replace('-','/')} 建議清單</h3><p>遊戲完成後多選、一次同步 · 每晚 23:00 換日</p></div><span className="daily-check-progress"><strong>{done}</strong><span> / {all.length} 完成</span></span></div>
-  {p.available&&<div className="daily-progress-panel"><div className="daily-progress-track" role="progressbar" aria-label="今日完成進度" aria-valuemin={0} aria-valuemax={Math.max(1,all.length)} aria-valuenow={done}><i style={{width:all.length?done/all.length*100+'%':'0%'}}/></div><div className="daily-progress-meta"><span>{pending} 項待完成{paused>0?' · '+paused+' 項暫停':''}</span><span>{all.length>0&&pending===0&&paused===0?'本日清單已完成':'依雲端紀錄更新'}</span></div></div>}
-  {latestOperation&&!latestInList&&<LatestOperation entry={latestOperation} editable={editable} pending={(action?.kind==='undo'||action?.kind==='undoBatch')&&action.targetId===latestOperation.id} onUndo={onUndo}/>}
+  <div className="daily-check-heading"><div><h3>{plan.date.slice(5).replace('-','/')} 行動清單</h3><p>完成遊戲操作後多選，再一次同步。</p></div><span className="daily-check-progress"><strong>{pending}</strong><span> 項待完成</span></span></div>
+  {latestOperation&&<LatestOperation entry={latestOperation} editable={editable} pending={(action?.kind==='undo'||action?.kind==='undoBatch')&&action.targetId===latestOperation.id} onUndo={onUndo}/>}
   {!p.available?<p className="notice">收藏基準待核對，暫不產生建議。仍可手動同步已完成的操作。</p>:<div className="v2-action-grid daily-check-grid">
-   <TaskCard icon="release" title="推薦放生" count={countPending(p.release)} unit="隻" desc={plan.policy?'先保留當期活動、唯一款及滿心個體。重複組須在遊戲確認同款（貼紙須核對字樣）、未滿四紅心且無金心，再放生並逐隻勾選。':'確認同一個體、低心數與同款保留者，放生後才勾選。'} more="其他整理候選" onMore={()=>onCollection('release')}>
-    {plan.policy&&<p className="daily-check-note"><WorkspaceIcon name="info"/><span>緊急整理：目前空格 {p.freeSlots??0} / 目標 {plan.policy.freeTarget}。紅、黃、藍、白、岩石各保留至少 {plan.policy.elementMinimum} 隻（數量已不足則不再推薦）。</span></p>}
-    {p.release.map(render)}
-    {!!p.release.length&&submitBar(queuedRelease,'同步放生','隻')}
-    {!p.release.length&&<Empty>{p.releaseNeeded?'沒有可安全核對的候選，先延後孵化。':'目前不需整理。'}</Empty>}
+   <TaskCard icon="release" title="2. 推薦放生" count={countPending(p.release)} unit="隻" desc="先確認同款保留者、低心數及非當期加成；完成後勾選。" more="其他整理候選" onMore={()=>onCollection('release')}>
+    {plan.policy&&<p className="daily-check-note"><WorkspaceIcon name="info"/><span>目前空格 {p.freeSlots??0} / 目標 {plan.policy.freeTarget}。</span></p>}
+    {showRows(p.release).map(render)}
+    {!!showRows(p.release).length&&submitBar(queuedRelease,'同步放生','隻')}
+    {!showRows(p.release).length&&<Empty>{p.releaseNeeded?'目前無可核對的新候選。':'已達空間目標，暫不放生。'}</Empty>}
+    {archived(p.release)}
     {p.releaseShortfall>0&&<p className="daily-check-note"><WorkspaceIcon name="info"/><span>仍缺 {p.releaseShortfall} 格空間，暫無足夠安全候選，先延後孵化。</span></p>}
     <button className="audit-link daily-manual-link" disabled={!editable} onClick={()=>onRecord({kind:'inventoryRelease'})}>＋ 登記其他放生</button>
    </TaskCard>
-   <TaskCard icon="acquire" title="優先取得" count={countPending(p.acquire)} unit="株" desc={'花苗剩 '+p.seedFree+' 格；遇到這些來源時再取得。'} more="完整取得策略" onMore={()=>onCollection('acquire','acquire')}>
-    {p.acquire.map(render)}
-    {!!p.acquire.length&&submitBar(queuedAcquire,'同步取得','株')}
-    {!p.acquire.length&&<Empty>暫無新花苗建議；先處理現有花苗或核對資料。</Empty>}
+   <TaskCard icon="acquire" title="3. 過渡期優先取得" count={countPending(p.acquire)} unit="株" desc={'花苗剩 '+p.seedFree+' 格；當期活動金苗優先，普通苗先補常駐缺口。'} more="完整取得策略" onMore={()=>onCollection('acquire','acquire')}>
+    {p.management&&<p className="management-acquire-hint">{p.management.preferred.length?'優先色：'+p.management.preferred.map(speciesName).join('、'):'現有花苗可先補足已知缺口，優先補收藏。'} 主題樂園暫停主動取得。</p>}
+    {showRows(p.acquire).map(render)}
+    {!!showRows(p.acquire).length&&submitBar(queuedAcquire,'同步取得','株')}
+    {!showRows(p.acquire).length&&<Empty>先使用現有花苗。</Empty>}
+    {archived(p.acquire)}
     <button className="audit-link daily-manual-link" disabled={!editable} onClick={()=>onRecord({kind:'collect'})}>＋ 登記其他花苗</button>
    </TaskCard>
   </div>}
-  <div className="daily-check-help"><WorkspaceIcon name="info"/><p>勾選只是待同步，不會立即扣庫存。同步後可復原最近一筆／整批網站紀錄；遊戲內操作無法復原。</p></div>
+  <div className="daily-check-help"><WorkspaceIcon name="info"/><p>勾選不改庫存，按同步才寫入雲端。復原只修正網頁紀錄。</p></div>
  </section>;
 }
 export function TodayWorkspace({a,projection,stale,editable,total,capacity,items,plan,account,latestOperation,lastUndo,pendingAction,onComplete,onUndo,onCollection,onRecord}:{a:SmartAccount;projection:SmartProjection|null;stale:boolean;editable:boolean;total:number;capacity:number;items:SeedItem[];plan?:DailyPlan|null;account:AccountId;latestOperation?:RecordEntry;lastUndo?:string|null;pendingAction:RecordAction|null;onComplete:(action:RecordAction)=>Promise<boolean>;onUndo:(id:string)=>void;onCollection:(mode:CollectionMode,filter?:string)=>void;onRecord:(prefill?:RecordPrefill)=>void}){
- const rosterStale=stale||!!projection?.rosterChanged;
- const selected=rosterStale?[]:a.candidates.filter(x=>x.tier==='primary'&&!candidateBlock(a,x)).map(x=>x.id);
- const batch=buildReplacementBatch(a,Math.max(0,capacity-total),a.desiredBuffer,a.plannedIds,selected);
- const findSeed=(s:Seed)=>items.find(i=>(i.id===s.id||i.id==='baseline-'+s.id)&&i.stage===(s.planted?'planted':'stored'));
- const recordSeed=(s:Seed)=>{const item=findSeed(s);if(!item)return;onRecord({kind:s.planted?'hatch':'plant',seedType:item.seedType,color:item.color??item.detail.knownColor??undefined,seedId:item.id,source:s.planted?'planted':'stored'})};
- return <><div className="v2-page-title"><div><h2>今天要做什麼</h2><p>先完成每日建議，再管理花苗與培養。</p></div><button className="v2-primary" disabled={!editable} onClick={()=>onRecord()}>＋ 其他操作</button></div>
- {!!a.uncertainSpecies?.length&&<p className="notice">已登記放生，但 {a.uncertainSpecies.map(speciesName).join('、')} 飾品身分待核對；其他顏色繼續分析。</p>}
- {stale?<section className="panel v2-stale"><h3>目前資料需要重新核對</h3><p>先查看歷史清單或更新盤點，不使用過期資料推薦放生或新花苗。</p><button className="refresh" onClick={()=>onCollection('roster')}>查看收藏清單 →</button></section>:<>
- {plan?<DailyChecklist key={account+'|'+plan.date} plan={plan} account={account} editable={editable} lastUndo={lastUndo} latestOperation={latestOperation} pendingAction={pendingAction} onComplete={onComplete} onUndo={onUndo} onCollection={onCollection} onRecord={onRecord}/>:<p className="notice">每日建議尚未取得，請更新資料；仍可使用快速同步。</p>}
- <section className="daily-quick-section" aria-label="其他遊戲操作"><div className="daily-quick-heading"><h3>其他遊戲操作</h3><span>沒有在清單中的項目</span></div><QuickRecordActions editable={editable} onRecord={onRecord}/></section>
- <div className="v2-page-title daily-secondary-title"><div><h2>培養與種植</h2><p>依即時庫存及已登記的收藏結果調整。</p></div></div>
- <div className="v2-action-grid">
- <TaskCard icon="grow" title="優先培養" count={batch.grow.length} unit="隻" desc="先讓已有個體取得飾品，不增加庫存。" more="查看培養清單" onMore={()=>onCollection('roster','grow')} warning={rosterStale?'個體身分仍須重新核對。':undefined}>{batch.grow.length?batch.grow.slice(0,3).map(x=><Item key={x.id} species={x.species} category={x.category} title={category(x.category)} sub={(x.assessment?.missing.join('、')||'飾品待確認')+' · #'+x.ordinal}/>):<Empty>沒有已辨識的待培養個體。</Empty>}{batch.grow.length>3&&<p className="v2-rest">另有 {batch.grow.length-3} 隻，查看完整清單</p>}</TaskCard>
- <TaskCard icon="seed" title="種植／孵化" count={batch.steps.length} unit="株" desc={'依空間與收藏價值安排；保留 '+a.desiredBuffer+' 格個體空間。'} more="查看本批花苗" onMore={()=>onCollection('batch')}>{batch.steps.length?batch.steps.map(({seed:s,candidates})=><Item key={s.id} species={s.species} category={s.category} title={s.label} sub={(s.missing.length?s.missing.join('、'):s.series??'實際款式待核對')+(s.ordinal===null?'':' · #'+s.ordinal)+(candidates.length?' · 孵化前需核對 '+candidates.length+' 隻候選':'')} badge={s.ready?'成熟待拔':s.planted?'種植中':'待種植'} onRecord={editable&&findSeed(s)?()=>recordSeed(s):undefined} recordLabel={s.planted?'登記拔起':'登記種植'}/>):<Empty>暫無符合條件的批次，先培養已有個體。</Empty>}</TaskCard>
- </div></>}
- </>
+ return <><div className="v2-page-title"><div><h2>皮克敏管理</h2><p>配置、放生、取得、活動、同步。</p></div><button className="v2-primary" disabled={!editable} onClick={()=>onRecord()}>同步資料</button></div>
+ {!!a.uncertainSpecies?.length&&<p className="notice">{a.uncertainSpecies.map(speciesName).join('、')} 飾品待核對；其他顏色繼續分析。</p>}
+ {plan&&<ManagementOverview plan={plan} account={account} capacity={capacity}/>}
+ {stale?<section className="panel v2-stale"><h3>資料需要核對</h3><p>庫存仍可查看；暫停未核實的推薦。</p><button className="refresh" onClick={()=>onCollection('roster')}>查看收藏</button></section>:plan?<DailyChecklist key={account+'|'+plan.date} plan={plan} account={account} editable={editable} lastUndo={lastUndo} latestOperation={latestOperation} pendingAction={pendingAction} onComplete={onComplete} onUndo={onUndo} onCollection={onCollection} onRecord={onRecord}/>:<p className="notice">每日建議尚未取得，請更新資料。</p>}
+ {plan&&<ActivityOverview plan={plan} account={account}/>}
+ <section className="panel management-sync" aria-label="同步資料"><div className="management-heading"><div><h3>5. 同步資料</h3><p>選擇帳號後，只登記已在遊戲完成的操作。</p></div></div><QuickRecordActions editable={editable} onRecord={onRecord}/><p>取得選系列與數量；種植勾花苗；孵化勾花苗並選顏色。每批按一次同步。每天 23:00 重算建議，手機遊戲不會自動上傳。</p></section>
+ </>;
 }
 const SPECIES_ORDER=['red','yellow','blue','purple','white','winged','rock','ice'];

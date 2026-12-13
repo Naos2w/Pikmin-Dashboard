@@ -22,5 +22,5 @@ export function projectSmartAccount(account:SmartAccount,families:FamilyRow[],it
 export type AcquisitionAction='acquire'|'growFirst'|'seedFirst'|'verify'|'complete';
 export type AcquisitionRow=Assessment&{id:string;category:string;species:Species;kind:string;label:string;difficulty:Difficulty;action:AcquisitionAction;reason:string;conditions:string|null;seedIds:string[];growOrdinals:number[];pending:boolean};
 export type AcquisitionPlan={rows:AcquisitionRow[];free:number;eligible:number;shortlist:AcquisitionRow[];conditional:AcquisitionRow[];counts:Record<AcquisitionAction,number>};
-export function buildAcquisitionPlan(account:SmartAccount,families:FamilyRow[],options?:{seedCapacity?:number;stale?:boolean;pendingGroups?:string[];unknownSeeds?:number;unresolvedHatches?:number}):AcquisitionPlan;
+export function buildAcquisitionPlan(account:SmartAccount,families:FamilyRow[],options?:{seedCapacity?:number;stale?:boolean;pendingGroups?:string[];unknownSeeds?:number;unresolvedHatches?:number;preferredSpecies?:Species[];preferredLimits?:Partial<Record<Species,number>>}):AcquisitionPlan;
 export function buildSmartManagement(census:FullCensus,seeds:unknown,plan:unknown,reviews:unknown):SmartManagement;

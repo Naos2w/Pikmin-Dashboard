@@ -134,7 +134,7 @@ export function projectSmartAccount(account,families,items,changes,live){
 
 // A category/color is an acquisition opportunity, not a guaranteed exact decor.
 // Only catalog-supported ordinary variants participate; rare upgrades and events are separate.
-export function buildAcquisitionPlan(account,families,{seedCapacity=30,stale=false,pendingGroups=[],unknownSeeds=0,unresolvedHatches=0}={}){
+export function buildAcquisitionPlan(account,families,{seedCapacity=30,stale=false,pendingGroups=[],unknownSeeds=0,unresolvedHatches=0,preferredSpecies=[],preferredLimits={}}={}){
  if(!Number.isInteger(seedCapacity)||seedCapacity<0||!Number.isInteger(account.stored)||account.stored<0)throw Error('Invalid seed capacity');
  const groups=new Map();
  for(const v of targets){const k=collectionGroup(v);if(!groups.has(k))groups.set(k,{category:v.category,species:v.species,kind:v.kind});}
@@ -159,17 +159,20 @@ export function buildAcquisitionPlan(account,families,{seedCapacity=30,stale=fal
   rows.push({...g,...a,id:k,label:categoryNames.get(g.category)??g.category,difficulty:difficulty(g.category),action,reason,conditions,seedIds:pots.map(x=>x.id),growOrdinals:individuals.map(x=>x.ordinal),pending:pending.has(k)});
  }
  const rank={acquire:0,growFirst:1,seedFirst:2,verify:3,complete:4};
- rows.sort((a,b)=>rank[a.action]-rank[b.action]||priority.indexOf(a.difficulty)-priority.indexOf(b.difficulty)||(a.conditions?1:0)-(b.conditions?1:0)||(['taco','zoo','battery'].includes(b.category)?1:0)-(['taco','zoo','battery'].includes(a.category)?1:0)||(a.status==='allMissing'?0:1)-(b.status==='allMissing'?0:1)||b.missing.length-a.missing.length||a.label.localeCompare(b.label,'zh-Hant')||speciesOrder.indexOf(a.species)-speciesOrder.indexOf(b.species));
+ const band=x=>x.difficulty!=='C'&&preferredSpecies.includes(x.species)?preferredSpecies.indexOf(x.species):preferredSpecies.length;
+ rows.sort((a,b)=>rank[a.action]-rank[b.action]||band(a)-band(b)||priority.indexOf(a.difficulty)-priority.indexOf(b.difficulty)||(a.conditions?1:0)-(b.conditions?1:0)||(['taco','zoo','battery'].includes(b.category)?1:0)-(['taco','zoo','battery'].includes(a.category)?1:0)||(a.status==='allMissing'?0:1)-(b.status==='allMissing'?0:1)||b.missing.length-a.missing.length||a.label.localeCompare(b.label,'zh-Hant')||speciesOrder.indexOf(a.species)-speciesOrder.indexOf(b.species));
  const free=Math.max(0,seedCapacity-account.stored),eligible=rows.filter(x=>x.action==='acquire'),local=eligible.filter(x=>!x.conditions);
  // Keep one candidate per category in each pass through a difficulty tier.
  // This offers multiple reachable sources rather than filling the entire list
  // with different colors from one rare location. Existing pots still take priority.
  const ordered=[];
- for(const level of priority){
-  const pool=local.filter(x=>x.difficulty===level);
+ for(const tier of [...new Set(local.map(band))].sort((a,b)=>a-b))for(const level of priority){
+  const pool=local.filter(x=>band(x)===tier&&x.difficulty===level);
   while(pool.length){const seen=new Set();for(let i=0;i<pool.length;){const row=pool[i];if(seen.has(row.category)){i++;continue;}seen.add(row.category);ordered.push(row);pool.splice(i,1);}}
  }
- return {rows,free,eligible:eligible.length,shortlist:ordered.slice(0,free),conditional:eligible.filter(x=>x.conditions),counts:Object.fromEntries(Object.keys(rank).map(k=>[k,rows.filter(x=>x.action===k).length]))};
+ const first=[],deferred=[],used={};
+ for(const row of ordered){const max=preferredLimits[row.species];if(Number.isInteger(max)&&max>=0&&preferredSpecies.includes(row.species)&&row.difficulty!=='C'){if((used[row.species]??0)>=max){deferred.push(row);continue;}used[row.species]=(used[row.species]??0)+1;}first.push(row);}
+ return {rows,free,eligible:eligible.length,shortlist:[...first,...deferred].slice(0,free),conditional:eligible.filter(x=>x.conditions),counts:Object.fromEntries(Object.keys(rank).map(k=>[k,rows.filter(x=>x.action===k).length]))};
 }
 
 const require=(ok,msg)=>{if(!ok)throw Error(msg)};

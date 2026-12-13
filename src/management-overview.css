@@ -1,0 +1,40 @@
+.management-overview,.management-activity{padding:17px;border-radius:15px;margin-bottom:14px;min-width:0}
+.management-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:12px}
+.management-heading h3{font-size:16px;margin:0;line-height:1.4}
+.management-heading p{font-size:12px;color:var(--muted);margin:5px 0 0;line-height:1.5}
+.management-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 12px}
+.management-kpi{border:1px solid var(--line);background:var(--surface-soft);border-radius:11px;padding:10px;min-width:0;display:grid;gap:5px}
+.management-kpi.is-current{border-color:var(--accent);background:var(--accent-soft)}
+.management-kpi>span{font-size:12px;font-weight:650;color:var(--secondary)}
+.management-kpi strong{font-size:23px;font-variant-numeric:tabular-nums;line-height:1.2;white-space:nowrap}
+.management-kpi small{font-size:10px;color:var(--muted);font-weight:500;line-height:1.5}
+.management-table-wrap{min-width:0}
+.management-table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-variant-numeric:tabular-nums}
+.management-table th,.management-table td{padding:7px 4px;text-align:center;border-bottom:1px solid var(--line);white-space:normal}
+.management-table thead th{font-size:12px;font-weight:650;color:var(--muted)}
+.management-table th:first-child{width:24%;text-align:left}
+.management-table th:nth-child(2){width:17%}
+.management-table td strong{font-size:14px}.management-table td small{font-size:10px;color:var(--muted);white-space:nowrap}
+.management-table td em{font-style:normal;font-size:10px;display:block;color:var(--warning);line-height:1.4}
+.management-table .active-col{background:var(--accent-soft)}
+.management-table .management-gap{color:var(--warning)}
+.management-target{font-size:13px;color:var(--muted)}
+.management-color{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;line-height:1.4}
+.management-color .species-icon{width:25px;height:25px;flex:none}
+.management-color small{display:block;color:var(--muted);font-size:10px;font-weight:500}
+.management-legend{font-size:11px;color:var(--muted);line-height:1.6;margin:9px 0 0}
+.management-gap-line{font-size:12px;background:var(--surface-soft);padding:10px;border-radius:9px;line-height:1.7;margin-top:9px}
+.management-activity-count{font-size:15px;font-weight:700;white-space:nowrap;border-radius:9px;background:var(--accent-soft);color:var(--accent);padding:7px 10px}
+.management-series{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0 13px}
+.management-series>div{display:grid;gap:4px;background:var(--surface-soft);border:1px solid var(--line);padding:10px;border-radius:10px}
+.management-series span{font-size:12px;color:var(--secondary)}.management-series strong{font-size:18px}.management-series small{font-size:10px;color:var(--muted)}
+.management-rule{display:grid;grid-template-columns:80px minmax(0,1fr);gap:8px 10px;align-items:start;font-size:12px;line-height:1.65}
+.management-rule strong{color:var(--accent)}.management-rule span{color:var(--secondary)}
+.management-sync{padding:15px;margin-top:14px}.management-sync .v2-quick-record{margin:10px 0 4px}
+.management-sync p{font-size:12px;line-height:1.6;color:var(--muted);margin:7px 0 0}
+.daily-completed{margin-top:8px;font-size:12px;color:var(--muted)}
+.daily-completed>summary{cursor:pointer;padding:10px 0;border-top:1px solid var(--line)}
+.daily-completed .daily-check-row{min-height:60px}
+.management-acquire-hint{font-size:12px;line-height:1.55;color:var(--muted);background:var(--surface-soft);border-radius:8px;padding:8px;margin:8px 0}
+@media(max-width:760px){.management-overview,.management-activity{padding:12px}.management-kpis{gap:5px}.management-kpi{padding:8px 5px}.management-kpi strong{font-size:19px}.management-kpi small{font-size:9px}.management-table th,.management-table td{padding:6px 2px}.management-color{gap:4px;font-size:11px}.management-color .species-icon{width:19px;height:19px}.management-color small,.management-table td small,.management-table td em{font-size:9px}.management-table thead th{font-size:10px}.management-table td strong{font-size:12px}.management-target{font-size:12px}.management-series{gap:5px}.management-series>div{padding:8px 6px}.management-series small{font-size:9px}}
+@media(max-width:350px){.management-color{gap:2px}.management-color .species-icon{width:15px;height:15px}.management-table th:first-child{width:23%}.management-table th:nth-child(2){width:17%}.management-kpi strong{font-size:17px}.management-kpi small{font-size:8px}.management-activity-count{font-size:12px;padding:6px}.management-rule{grid-template-columns:65px minmax(0,1fr)}}

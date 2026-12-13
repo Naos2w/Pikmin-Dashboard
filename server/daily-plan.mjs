@@ -1,5 +1,6 @@
 import {buildAcquisitionPlan,buildReplacementBatch,candidateBlock,projectSmartAccount} from '../src/smart-management.mjs';
 import {collectionReleasePolicy,releaseOptions,allocateReleaseRows} from './release-policy.mjs';
+import {summarizeAccount} from '../src/management-summary.mjs';
 
 const accounts=['main','c1','c2'];
 const species=['red','yellow','blue','purple','white','winged','rock','ice'];
@@ -22,7 +23,7 @@ export function dailyAnchor(base,window,now){
  return Math.min(new Date(now).getTime(),Math.max(...bounds));
 }
 const releaseOrder=(a,b)=>(a.tier==='primary'?0:1)-(b.tier==='primary'?0:1)||(a.basis==='bare_covered'?0:1)-(b.basis==='bare_covered'?0:1)||a.hearts-b.hearts||priorities.indexOf(b.difficulty)-priorities.indexOf(a.difficulty)||a.ordinal-b.ordinal;
-function facts(base,state,id,capacity,seedCapacity,policy){
+function facts(base,state,id,capacity,seedCapacity,policy,now,eventTarget){
  const original=base.smartManagement?.accounts?.[id],families=base.fullCensus?.accounts?.[id]?.families;
  if(!original||!families||!state.seedDetails?.[id]||!state.smartChanges?.[id])return null;
  const p=projectSmartAccount(original,families,state.seedDetails[id],state.smartChanges[id],state.current.accounts[id]);
@@ -35,8 +36,9 @@ function facts(base,state,id,capacity,seedCapacity,policy){
  const wanted=buildReplacementBatch(a,capacity+a.seedlings.length,a.desiredBuffer,a.plannedIds,[]).steps.length;
  const required=policy?Math.max(0,policy.freeTarget-free):wanted?Math.max(0,a.desiredBuffer+wanted-free):0;
  const options=policy?releaseOptions({projection:p,census:base.fullCensus.accounts[id],changes:state.smartChanges[id],counts:state.current.accounts[id].counts,policy}):null;
- const acquisition=buildAcquisitionPlan(a,p.families,{seedCapacity,pendingGroups:p.pendingGroups,unknownSeeds:p.unknownSeeds,unresolvedHatches:p.unboundHatches});
- return {p,a,total,free,eligible,required,wanted,acquisition,options};
+ const management=summarizeAccount({census:base.fullCensus.accounts[id],counts:state.current.accounts[id].counts,items:state.seedDetails[id],changes:state.smartChanges[id],now,elementMinimum:policy?.elementMinimum??40,eventTarget:eventTarget??40});
+ const acquisition=buildAcquisitionPlan(a,p.families,{seedCapacity,pendingGroups:p.pendingGroups,unknownSeeds:p.unknownSeeds,unresolvedHatches:p.unboundHatches,preferredSpecies:management?.preferred??[],preferredLimits:Object.fromEntries((management?.preferred??[]).map(s=>[s,management.remaining[species.indexOf(s)]]))});
+ return {p,a,total,free,eligible,required,wanted,acquisition,options,management};
 }
 const acquisitionKey=e=>{
  if(e.kind!=='collect'||!e.seedDetail)return null;
@@ -47,13 +49,13 @@ const releaseKey=e=>e.kind==='inventoryRelease'&&e.quantity===1?e.releaseDetail?
 function finish(row,event){
  return {...row,status:'done',reason:'已同步',completedAt:event.at,eventId:event.id};
 }
-export function buildDailyPlan({data,atCutoff,current,events,window,anchor}){
+export function buildDailyPlan({data,atCutoff,current,events,window,anchor,now}){
  const base=data.snapshots.at(-1);
  if(base?.smartManagement?.schema!=='smart-inventory-v1'||base.fullCensus?.schema!=='full-decor-dashboard-v1')return null;
- const active=new Set(current.activeIds),policy=collectionReleasePolicy(data,window.date);
+ const active=new Set(current.activeIds),policy=collectionReleasePolicy(data,new Date(new Date(now).getTime()+8*hours).toISOString().slice(0,10));
  const result={schema:'daily-plan-v1',date:window.date,cutoffAt:window.cutoffAt,anchorAt:new Date(anchor).toISOString(),nextRefreshAt:window.nextRefreshAt,baseKey:current.baseKey,revision:current.revision,...(policy?{policy:{mode:'element-event-collection',freeTarget:policy.freeTarget,elementMinimum:policy.elementMinimum}}:{}),accounts:{}};
  for(const id of accounts){
-  const start=facts(base,atCutoff,id,data.capacity,data.seedCapacity,policy),live=facts(base,current,id,data.capacity,data.seedCapacity,policy);
+  const start=facts(base,atCutoff,id,data.capacity,data.seedCapacity,policy,now,data.eventTarget),live=facts(base,current,id,data.capacity,data.seedCapacity,policy,now,data.eventTarget);
   const after=events.filter(e=>e.account===id&&active.has(e.id)&&Date.parse(e.at)>=anchor);
   if(!start||!live){
    result.accounts[id]={available:false,release:[],acquire:[],releaseNeeded:0,releaseShortfall:0,seedFree:0,reason:'收藏或盤點基準待核對'};
@@ -68,7 +70,7 @@ export function buildDailyPlan({data,atCutoff,current,events,window,anchor}){
   const budgets=live.options?{...live.options.budgets}:null;
   let remaining=live.required,seedSlots=live.acquisition.free;
   const baseRows=start.options?allocateReleaseRows(start.options,start.required):start.eligible.slice(0,start.required).map(c=>({id:'release:'+c.id,kind:'release',candidate:c,status:'pending',reason:'請在遊戲確認同一個體、低心數及保留者'}));
-  const release=baseRows.map(row=>{
+  const evaluateRelease=row=>{
    const group=row.kind==='releaseGroup',species=group?row.group.species:row.candidate.species;
    const done=group?groupDone.get(row.id):releaseDone.get(row.candidate.id);
    if(done)return finish(row,done);
@@ -82,8 +84,35 @@ export function buildDailyPlan({data,atCutoff,current,events,window,anchor}){
    remaining--;
    if(budgets)budgets[species]--;
    return row;
-  });
-  const acquire=start.acquisition.shortlist.map(a=>{
+  };
+  const release=baseRows.map(evaluateRelease);
+  // Preserve the cutoff's completed rows and add further safe candidates when
+  // actual hatches use the freed slots. IDs remain tied to the cutoff pool.
+  if(start.options){
+   const baseIds=new Set(baseRows.map(r=>r.id));
+   const pool=allocateReleaseRows(start.options,data.capacity);
+   for(const row of pool){
+    if(baseIds.has(row.id))continue;
+    const completed=row.kind==='releaseGroup'?groupDone.has(row.id):releaseDone.has(row.candidate.id);
+    if(!completed&&remaining<=0)continue;
+    const next=evaluateRelease(row);
+    if(next.status==='pending'||next.status==='done')release.push(next);
+   }
+  }
+  // For the collection-first policy, use today's actual ordinary gaps after
+  // every release/hatch. Retain completed recommendations by their stable
+  // source+color key, not by yesterday's priority order.
+  let acquisitionRows=start.acquisition.shortlist;
+  if(policy&&live.management){
+   const known=new Map([...start.acquisition.rows,...live.acquisition.rows].map(r=>[r.id,r]));
+   const completed=[];
+   for(const [k,e] of acquireDone){
+    if(!known.has(k))continue;
+    if(e.recommendation?.id==='acquire:'+k||start.acquisition.shortlist.some(r=>r.id===k))completed.push(known.get(k));
+   }
+   acquisitionRows=[...completed,...live.acquisition.shortlist.filter(r=>!acquireDone.has(r.id))];
+  }
+  const acquire=acquisitionRows.map(a=>{
    const row={id:'acquire:'+a.id,kind:'acquire',target:a,status:'pending',reason:'遇到時優先取得一株普通花苗'};
    const done=acquireDone.get(a.id);
    if(done)return finish(row,done);
@@ -93,7 +122,7 @@ export function buildDailyPlan({data,atCutoff,current,events,window,anchor}){
    seedSlots--;
    return row;
   });
-  result.accounts[id]={available:true,release,acquire,releaseNeeded:live.required,releaseShortfall:policy?Math.max(0,remaining):Math.max(0,live.required-live.eligible.length),seedFree:live.acquisition.free,freeSlots:live.free};
+  result.accounts[id]={available:true,release,acquire,releaseNeeded:live.required,releaseShortfall:policy?Math.max(0,remaining):Math.max(0,live.required-live.eligible.length),seedFree:live.acquisition.free,freeSlots:live.free,management:live.management};
  }
  return result;
 }
