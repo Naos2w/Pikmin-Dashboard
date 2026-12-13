@@ -37,17 +37,17 @@ function LatestOperation({entry,editable,pending,onUndo}:{entry:RecordEntry;edit
  return <div className="daily-latest"><span className="daily-latest-icon"><WorkspaceIcon name="check"/></span><div><small>本帳號最近一筆可復原紀錄 · {dailyTime(entry.at)}</small><strong>{entry.summary}</strong></div>{pending?<span className="daily-inline-status" role="status"><SyncSpinner/>復原中</span>:<UndoButton disabled={!editable} title="復原最近一筆：只修正網站紀錄" onClick={()=>onUndo(entry.id)}/>}</div>;
 }
 function ChecklistRow({row,editable,pending,lastUndo,onCheck,onUndo}:{row:ChecklistItem;editable:boolean;pending:'check'|'undo'|null;lastUndo?:string|null;onCheck:()=>void;onUndo:(id:string)=>void}){
- const c=row.kind==='release'?row.candidate:row.target,release=row.kind==='release',done=row.status==='done',canUndo=done&&!!row.eventId&&row.eventId===lastUndo;
- const colorName=speciesName(c.species),name=release?row.candidate.label.replace(new RegExp('^'+colorName+'[・·\\s]*'),''):row.target.label;
- const title=colorName+' · '+name;
- const sub=release?'#'+row.candidate.ordinal+' · '+row.candidate.location+' · 盤點約 '+row.candidate.hearts+' 紅心 · 保留 '+row.candidate.keeperOrdinals.map(n=>'#'+n).join('、'):row.target.missing.join('、');
- const state=done?'已同步'+(row.completedAt?' · '+dailyTime(row.completedAt):''):row.status==='verify'?'待核對':row.status==='deferred'?'暫停':release?'放生後勾選':'取得普通花苗後勾選';
+ const c=row.kind==='release'?row.candidate:row.kind==='releaseGroup'?row.group:row.target,release=row.kind!=='acquire',done=row.status==='done',canUndo=done&&!!row.eventId&&row.eventId===lastUndo;
+ const colorName=speciesName(c.species),name=row.kind==='release'?row.candidate.label.replace(new RegExp('^'+colorName+'[・·\\s]*'),''):row.kind==='releaseGroup'?row.group.label:row.target.label;
+ const title=colorName+' · '+name+(row.kind==='releaseGroup'&&row.slots>1?'（'+row.slot+'/'+row.slots+'）':'');
+ const sub=row.kind==='release'?'#'+row.candidate.ordinal+' · '+row.candidate.location+' · 盤點約 '+row.candidate.hearts+' 紅心 · 保留 '+row.candidate.keeperOrdinals.map(n=>'#'+n).join('、'):row.kind==='releaseGroup'?'重複組 · 盤點／紀錄 '+row.group.held+' 隻 · 先核對同款、低心及保留者':row.target.missing.join('、');
+ const state=done?'已同步'+(row.completedAt?' · '+dailyTime(row.completedAt):''):row.status==='verify'?'待核對':row.status==='deferred'?'暫停':release?'確認未滿心、實際放生後勾選':'取得普通花苗後勾選';
  const statusIcon=done?'check':row.status==='verify'?'info':row.status==='deferred'?'clock':null;
  return <div className={'daily-check-row '+(pending?'is-syncing':done?'is-done':row.status==='pending'?'is-pending':'is-paused')} aria-busy={!!pending}>
   <label className="daily-check-hit"><input type="checkbox" checked={done} disabled={!editable||row.status!=='pending'||!!pending} onChange={e=>{if(e.target.checked)onCheck()}} aria-label={(release?'已在遊戲放生 ':'已在遊戲取得 ')+title}/><span className="daily-check-box" aria-hidden="true">{pending?<SyncSpinner/>:done?<WorkspaceIcon name="check"/>:null}</span></label>
   <span className="daily-check-icon"><SpeciesIcon species={c.species}/><DecorIcon category={c.category} small/></span>
   <div className="daily-check-copy"><strong>{title}</strong><small>{sub||'款式待核對'}</small><span className={'daily-check-status '+(done?'complete':row.status==='pending'?'waiting':'paused')} role={pending?'status':undefined}>{pending?<><SyncSpinner/>{pending==='undo'?'復原中…':'同步中…'}</>:<>{statusIcon&&<WorkspaceIcon name={statusIcon}/>}<span>{state}{!done&&row.status!=='pending'?' · '+row.reason:''}</span></>}</span></div>
-  {canUndo?<UndoButton disabled={!editable||!!pending} title={'復原 '+title+'：只修正網站紀錄'} onClick={()=>onUndo(row.eventId!)}/>:!release&&row.target.difficulty==='S'&&row.status==='pending'?<span className="v2-badge daily-rare">難取得</span>:null}
+  {canUndo?<UndoButton disabled={!editable||!!pending} title={'復原 '+title+'：只修正網站紀錄'} onClick={()=>onUndo(row.eventId!)}/>:row.kind==='acquire'&&row.target.difficulty==='S'&&row.status==='pending'?<span className="v2-badge daily-rare">難取得</span>:null}
  </div>;
 }
 function DailyChecklist({plan,account,editable,lastUndo,latestOperation,pendingAction,onComplete,onUndo,onCollection,onRecord}:{plan:DailyPlan;account:AccountId;editable:boolean;lastUndo?:string|null;latestOperation?:RecordEntry;pendingAction:RecordAction|null;onComplete:(a:RecordAction)=>void;onUndo:(id:string)=>void;onCollection:(mode:CollectionMode,filter?:string)=>void;onRecord:(prefill?:RecordPrefill)=>void}){
@@ -63,7 +63,8 @@ function DailyChecklist({plan,account,editable,lastUndo,latestOperation,pendingA
   {p.available&&<div className="daily-progress-panel"><div className="daily-progress-track" role="progressbar" aria-label="今日完成進度" aria-valuemin={0} aria-valuemax={Math.max(1,all.length)} aria-valuenow={done}><i style={{width:all.length?done/all.length*100+'%':'0%'}}/></div><div className="daily-progress-meta"><span>{pending} 項待完成{paused>0?' · '+paused+' 項暫停':''}</span><span>{all.length>0&&pending===0&&paused===0?'本日清單已完成':'依雲端紀錄更新'}</span></div></div>}
   {latestOperation&&!latestInList&&<LatestOperation entry={latestOperation} editable={editable} pending={action?.kind==='undo'&&action.targetId===latestOperation.id} onUndo={onUndo}/>}
   {!p.available?<p className="notice">收藏基準待核對，暫不產生建議。仍可手動同步已完成的操作。</p>:<div className="v2-action-grid daily-check-grid">
-   <TaskCard icon="release" title="推薦放生" count={countPending(p.release)} unit="隻" desc="確認同一個體、低心數與同款保留者，放生後才勾選。" more="其他整理候選" onMore={()=>onCollection('release')}>
+   <TaskCard icon="release" title="推薦放生" count={countPending(p.release)} unit="隻" desc={plan.policy?'先保留當期活動、唯一款及滿心個體。重複組須在遊戲確認同款（貼紙須核對字樣）、未滿四紅心且無金心，再放生並逐隻勾選。':'確認同一個體、低心數與同款保留者，放生後才勾選。'} more="其他整理候選" onMore={()=>onCollection('release')}>
+    {plan.policy&&<p className="daily-check-note"><WorkspaceIcon name="info"/><span>緊急整理：目前空格 {p.freeSlots??0} / 目標 {plan.policy.freeTarget}。紅、黃、藍、白、岩石各保留至少 {plan.policy.elementMinimum} 隻（數量已不足則不再推薦）。</span></p>}
     {p.release.map(render)}
     {!p.release.length&&<Empty>{p.releaseNeeded?'沒有可安全核對的候選，先延後孵化。':'目前不需整理。'}</Empty>}
     {p.releaseShortfall>0&&<p className="daily-check-note"><WorkspaceIcon name="info"/><span>仍缺 {p.releaseShortfall} 格空間，暫無足夠安全候選，先延後孵化。</span></p>}

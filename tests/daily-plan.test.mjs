@@ -84,3 +84,56 @@ test('no remaining seed space pauses not-yet-completed recommendations and confi
  assert.equal(b.state.dailyPlan.accounts.main.seedFree,0);
  assert.ok(b.state.dailyPlan.accounts.main.acquire.every(x=>x.status!=='pending'));
 });
+
+test('emergency policy fills ten free slots without reducing elemental teams below forty or consuming unique and seasonal decor',()=>{
+ const d=fixture(),base=d.snapshots.at(-1),a=base.smartManagement.accounts.main,census=base.fullCensus.accounts.main;
+ d.managementPolicy={mode:'element-event-collection',freeTarget:10,elementMinimum:40,eventReviewThrough:'2026-12-31'};
+ census.families.push(
+  {category:'roadside',series:'greenSticker',species:'ice',ordinary:4,rare:0,familyOnly:0,count:4},
+  {category:'roadside',series:'blueSticker',species:'winged',ordinary:3,rare:0,familyOnly:0,count:3},
+  {category:'roadside',series:'greenSticker',species:'red',ordinary:8,rare:0,familyOnly:0,count:8},
+  {category:'airport',series:'luggageTag',species:'purple',ordinary:3,rare:0,familyOnly:0,count:3},
+  {category:'roadside',series:'yellowSticker',species:'ice',ordinary:1,rare:0,familyOnly:3,count:4}
+ );
+ census.eventVariants=[
+  {category:'holiday',series:'handbell',species:'purple',count:5},
+  {category:'holiday',series:'ornament2025',species:'ice',count:5},
+  {category:'anniversary',series:'fifthAnniversaryToyJewelry',species:'purple',count:5}
+ ];
+ const p=plan(d,[]),rows=p.accounts.main.release;
+ assert.equal(p.policy.freeTarget,10);assert.equal(p.accounts.main.releaseNeeded,9);
+ assert.equal(rows.length,9);
+ assert.ok(rows.every(x=>x.kind==='releaseGroup'&&['ice','winged','purple'].includes(x.group.species)));
+ assert.equal(rows.filter(x=>x.group.series==='greenSticker').length,3);
+ assert.equal(rows.filter(x=>x.group.series==='blueSticker').length,2);
+ assert.equal(rows.filter(x=>x.group.series==='fifthAnniversaryToyJewelry').length,4);
+ assert.equal(rows.some(x=>x.group.category==='airport'||x.group.category==='holiday'||x.group.series==='yellowSticker'),false);
+ let events=[],last;
+ for(let i=0;i<rows.length;i++){
+  const s=plan(d,events),row=s.accounts.main.release.find(x=>x.status==='pending');
+  assert.ok(row);last=send(d,events,'emergency-'+i,complete(s,row));events=last.events;
+ }
+ assert.equal(last.state.current.accounts.main.total,290);
+ assert.equal(last.state.dailyPlan.accounts.main.freeSlots,10);
+ assert.equal(last.state.dailyPlan.accounts.main.release.every(x=>x.status==='done'),true);
+ assert.equal(last.state.current.accounts.main.counts[0],40);
+ assert.equal(last.state.current.accounts.c1.total,299);
+ assert.throws(()=>send(d,events,'emergency-repeat',complete(p,rows[0])),e=>e.status===409);
+ const undone=send(d,events,'emergency-undo',{account:'main',kind:'undo',targetId:events.at(-1).id});
+ assert.equal(undone.state.current.accounts.main.total,291);
+ assert.equal(undone.state.dailyPlan.accounts.main.release.filter(x=>x.status==='pending').length,1);
+ assert.equal(plan(d,events,'2026-12-31T23:00:00+08:00').accounts.main.release.some(x=>x.kind==='releaseGroup'&&x.group.kind==='event'),false);
+});
+test('uncertain release pauses affected emergency groups and exact event release cannot exhaust the last keeper',()=>{
+ const d=fixture(),c= d.snapshots.at(-1).fullCensus.accounts.main;
+ d.managementPolicy={mode:'element-event-collection',freeTarget:10,elementMinimum:40,eventReviewThrough:'2026-12-31'};
+ c.families.push({category:'roadside',series:'greenSticker',species:'ice',ordinary:3,rare:0,familyOnly:0,count:3});
+ c.eventVariants=[{category:'anniversary',series:'fifthAnniversaryToyJewelry',species:'purple',count:2}];
+ const first=plan(d,[]);assert.equal(first.accounts.main.release.length,3);
+ const a=send(d,[],'emergency-unknown',{account:'main',kind:'inventoryRelease',color:7,quantity:1,confirmed:true,releaseDetail:{kind:'unknown'}});
+ assert.equal(a.state.dailyPlan.accounts.main.release.filter(x=>x.kind==='releaseGroup'&&x.group.species==='ice'&&x.status==='verify').length,2);
+ const p=a.state.dailyPlan.accounts.main.release.find(x=>x.kind==='releaseGroup'&&x.group.kind==='event');
+ const b=send(d,a.events,'emergency-event',complete(a.state.dailyPlan,p));
+ assert.equal(b.events.at(-1).releaseDetail.series,'fifthAnniversaryToyJewelry');
+ assert.throws(()=>send(d,b.events,'emergency-last-event',{account:'main',kind:'inventoryRelease',color:3,quantity:1,confirmed:true,releaseDetail:{kind:'event',category:'anniversary',series:'fifthAnniversaryToyJewelry'}}),e=>e.status===409);
+});

@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import {ordinaryReleaseState,normalizeOrdinaryRelease} from './ordinary-release.mjs';
 import {projectSmartAccount,candidateBlock} from '../src/smart-management.mjs';
 import {dailyWindow,dailyAnchor,buildDailyPlan} from './daily-plan.mjs';
+import {eventGroupCount} from './release-policy.mjs';
 import {blankSeedDetails,normalizeSeedAction,applySeedDetails,validateSeedDetails,smartSeedBaseline} from './seed-provenance.mjs';
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, unlinkSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -79,8 +80,12 @@ function normalizeInventoryRelease(x,state){
     const f=projection.families.find(v=>v.species===species[x.color]&&v.category===requested.category&&v.series===requested.series);
     assert(f&&f.ordinary>=x.quantity,'已確認普通飾品數量不足，請核對實際款式。',409);
     detail={kind:'ordinary',category:f.category,series:f.series};
+  }else if(requested.kind==='event'&&(requested.category!==undefined||requested.series!==undefined)){
+    const n=eventGroupCount(state.current.fullCensus?.accounts?.[x.account],state.smartChanges[x.account],x.color,requested.category,requested.series);
+    assert(projection&&!projection.collectionStale&&!projection.account.uncertainSpecies?.includes(species[x.color])&&n!==null&&n>x.quantity,'活動同款剩餘數量不足或未核對，請保留至少一隻。',409);
+    detail={kind:'event',category:requested.category,series:requested.series};
   }
-  return {account:x.account,kind:'inventoryRelease',color:x.color,quantity:x.quantity,releaseDetail:detail,summary:'已放生 · '+colors[x.color]+' '+x.quantity+' 隻'+(detail.candidateId?' · #'+detail.candidateId.slice(1):detail.kind==='ordinary'?' · '+detail.category+' / '+detail.series:detail.kind==='unadorned'?' · 未穿戴':detail.kind==='event'?' · 活動飾品':' · 款式待核對')};
+  return {account:x.account,kind:'inventoryRelease',color:x.color,quantity:x.quantity,releaseDetail:detail,summary:'已放生 · '+colors[x.color]+' '+x.quantity+' 隻'+(detail.candidateId?' · #'+detail.candidateId.slice(1):(detail.kind==='ordinary'||detail.kind==='event'&&detail.series)?' · '+detail.category+' / '+detail.series:detail.kind==='unadorned'?' · 未穿戴':detail.kind==='event'?' · 活動飾品':' · 款式待核對')};
 }
 function apply(a,marks,op,d){
   validateAccount(a,d);
@@ -185,6 +190,10 @@ function resolveRecommendation(x,state){
   if(row.kind==='release'){
     const c=row.candidate;
     return {account:x.account,kind:'inventoryRelease',color:species.indexOf(c.species),quantity:1,confirmed:true,releaseDetail:{kind:c.basis==='bare_covered'?'unadorned':'event',candidateId:c.id}};
+  }
+  if(row.kind==='releaseGroup'){
+    const g=row.group;
+    return {account:x.account,kind:'inventoryRelease',color:species.indexOf(g.species),quantity:1,confirmed:true,releaseDetail:{kind:g.kind,category:g.category,series:g.series}};
   }
   return {account:x.account,kind:'collect',seedType:'normal',color:species.indexOf(row.target.species),seedDetail:{category:row.target.category}};
 }
