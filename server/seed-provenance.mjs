@@ -19,11 +19,11 @@ export function smartSeedBaseline(snapshot,account,seedCapacity){
  for(const x of s.seedlings){
   assert(typeof x.id==='string'&&/^[sg][1-9][0-9]*$/.test(x.id)&&!seen.has(x.id)&&typeof x.planted==='boolean'&&typeof x.ready==='boolean'&&(!x.ready||x.planted)&&x.id.startsWith(x.planted?'g':'s'),'智慧花苗身分或狀態不符。',409);
   seen.add(x.id);
-  const stage=x.planted?'planted':'stored',gold=x.species==='gold',color=species.indexOf(x.species),type=gold?'gold':'normal';
-  assert(gold?x.category==='event'&&typeof x.series==='string'&&x.series.trim():color>=0&&isCatalogCategory(x.category),'智慧花苗來源或顏色無效。',409);
-  if(gold)buckets[x.planted?'plantedGold':'gold']++;else buckets[stage][color]++;
-  const checked=detail({category:x.category,series:gold?x.series:null,note:'歷史盤點 #'+x.id,knownColor:gold?null:color},type,gold?null:color);
-  items.push({id:'baseline-'+x.id,seedType:type,color:gold?null:color,stage,detail:checked,recordedAt:s.observedAt});
+  const stage=x.planted?'planted':'stored',special=x.species==='gold'||x.species==='large',color=species.indexOf(x.species),type=special?x.species:'normal';
+  assert(special?x.category==='event'&&typeof x.series==='string'&&x.series.trim():color>=0&&isCatalogCategory(x.category),'智慧花苗來源或顏色無效。',409);
+  if(special)buckets[x.planted?(type==='gold'?'plantedGold':'plantedLarge'):type]++;else buckets[stage][color]++;
+  const checked=detail({category:x.category,series:special?x.series:null,note:'歷史盤點 #'+x.id,knownColor:special?null:color},type,special?null:color);
+  items.push({id:'baseline-'+x.id,seedType:type,color:special?null:color,stage,detail:checked,recordedAt:s.observedAt});
  }
  assert(items.filter(x=>x.stage==='stored').length===s.stored&&items.filter(x=>x.stage==='planted').length===s.planted,'智慧花苗分組數量不符。',409);
  if(a.seedling){

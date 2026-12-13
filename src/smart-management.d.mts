@@ -7,7 +7,7 @@ export type Decision='keep'|'hold'|'grow'|'review'|'release'|'reserve';
 export type Roster={id:string;ordinal:number;species:Species;category:string;series:string|null;display:string;decision:Decision;reason:string;difficulty:Difficulty;hearts:number|null;assessment:Assessment|null};
 export type Candidate={id:string;ordinal:number;species:Species;category:string;series:string|null;label:string;location:string;hearts:number;tier:'primary'|'reserve';basis:string;keeperOrdinals:number[];difficulty:Difficulty};
 export type Missing={category:string;series:string;species:Species;name:string;difficulty:Difficulty;status:'uncertain'|'notObserved'};
-export type SmartAccount={rosterTotal:number;observedAt:string;stored:number;planted:number;ready:number;seedlings:Seed[];roster:Roster[];candidates:Candidate[];missing:Missing[];plannedIds:string[];freeSlotsAtBaseline:number;desiredBuffer:number;releaseTarget:number;uncertainSpecies?:Species[];pendingGroups?:string[]};
+export type SmartAccount={rosterTotal:number;observedAt:string;stored:number;planted:number;ready:number;seedlings:Seed[];roster:Roster[];candidates:Candidate[];missing:Missing[];plannedIds:string[];freeSlotsAtBaseline:number;desiredBuffer:number;releaseTarget:number;uncertainSpecies?:Species[];pendingGroups?:string[];unresolvedGroups?:string[];reviewedReleaseOnly?:boolean};
 export type SmartManagement={schema:'smart-inventory-v1';rosterCaptureDate:string;seedCaptureDate:string;accounts:Record<AuditAccountId,SmartAccount>};
 export const ACCOUNTS:AuditAccountId[];
 export function difficulty(category:string):Difficulty;

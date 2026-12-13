@@ -101,7 +101,8 @@ export function projectSmartAccount(account,families,items,changes,live){
   f.ordinary-=e.quantity;f.count-=e.quantity;
  }
  const nextFamilies=[...projected.values()].filter(v=>v.count>0);
- const assessment=(category,species)=>releases||uncertainSpecies.has(species)?unknownAssessment:collectionAssessment(nextFamilies,category,species);
+ const unresolvedGroups=new Set(account.unresolvedGroups??[]);
+ const assessment=(category,species)=>releases||uncertainSpecies.has(species)||unresolvedGroups.has(category+'|'+species)?unknownAssessment:collectionAssessment(nextFamilies,category,species);
  const seedlings=items.filter(i=>i.stage==='stored'||i.stage==='planted').map(i=>{
   const old=original.get(i.id),species=i.seedType==='gold'?'gold':i.seedType==='large'&&i.detail.knownColor==null?'large':speciesOrder[i.seedType==='normal'?i.color:i.detail.knownColor];
   const category=i.detail.category,planted=i.stage==='planted',isEvent=category==='event',a=isEvent?{...unknownAssessment,status:'eventUnknown'}:assessment(category,species);
@@ -110,7 +111,7 @@ export function projectSmartAccount(account,families,items,changes,live){
  const f=live.seedling,stored=f.stored.reduce((s,n)=>s+n,0)+f.gold+f.large,planted=f.planted.reduce((s,n)=>s+n,0)+(f.plantedGold??0)+(f.plantedLarge??0);
  const trackedStored=seedlings.filter(s=>!s.planted).length,trackedPlanted=seedlings.length-trackedStored;
  if(trackedStored>stored||trackedPlanted>planted||seedlings.some(s=>!s.species)||new Set(seedlings.map(s=>s.id)).size!==seedlings.length)return null;
- const missing=releases?account.missing:targets.flatMap(v=>{const f=projected.get(key(v));return uncertainSpecies.has(v.species)?[]:!f?.ordinary?[{category:v.category,series:v.series,species:v.species,name:v.name,difficulty:difficulty(v.category),status:f?.count?'uncertain':'notObserved'}]:[];});
+ const missing=releases?account.missing:targets.flatMap(v=>{const f=projected.get(key(v));return uncertainSpecies.has(v.species)||unresolvedGroups.has(collectionGroup(v))?[]:!f?.ordinary?[{category:v.category,series:v.series,species:v.species,name:v.name,difficulty:difficulty(v.category),status:f?.count?'uncertain':'notObserved'}]:[];});
  const roster=releases?account.roster:account.roster.filter(r=>!removed.has(r.id)).map(r=>{
   const affected=uncertainSpecies.has(r.species)||(r.assessment&&uncertainBare.has(r.species))||inventoryReleases.some(e=>!e.releaseDetail?.candidateId&&speciesOrder[e.color]===r.species&&((e.releaseDetail?.kind==='ordinary'&&r.category===e.releaseDetail.category&&r.series===e.releaseDetail.series&&!r.assessment)||(e.releaseDetail?.kind==='event'&&!r.assessment&&!variantMap.has(key(r)))));
   if(affected)return {...r,decision:'review',reason:'此個體可能已放生，需重新核對身分',assessment:r.assessment?assessment(r.category,r.species):null};
@@ -144,10 +145,12 @@ export function buildAcquisitionPlan(account,families,{seedCapacity=30,stale=fal
  const unknownColors=new Set(actualSeeds.filter(x=>!speciesOrder.includes(x.knownSpecies??x.species)&&categoryNames.has(x.category)).map(x=>x.category));
  const pending=new Set(pendingGroups),rows=[];
  for(const [k,g] of groups){
-  const a=collectionAssessment(families,g.category,g.species),pots=seeds.get(k)??[],individuals=grow.get(k)??[];
+  const unresolved=account.unresolvedGroups?.includes(k);
+  const a=unresolved?unknownAssessment:collectionAssessment(families,g.category,g.species),pots=seeds.get(k)??[],individuals=grow.get(k)??[];
   const conditions=g.kind==='weather'?'依遊戲天氣條件取得':g.kind==='regional'?'日本地區限定，旅行時再安排':null;
   let action,reason;
-  if(stale||account.uncertainSpecies?.includes(g.species)){action='verify';reason='收藏基準需重新核對';}
+  if(unresolved){action='verify';reason='本次盤點同來源同色系列待確認';}
+  else if(stale||account.uncertainSpecies?.includes(g.species)){action='verify';reason='收藏基準需重新核對';}
   else if(a.status==='alreadyHeld'){action='complete';reason='此來源同色普通款已全數確認';}
   else if(individuals.length||pending.has(k)){action='growFirst';reason='已有待培養或孵化結果待核對的同來源同色個體';}
   else if(pots.length){action='seedFirst';reason='已有同來源同色花苗，先處理現有花苗再評估';}

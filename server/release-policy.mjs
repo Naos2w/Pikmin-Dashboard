@@ -40,6 +40,9 @@ export function releaseOptions({projection,census,changes,counts,policy}){
  // identifying one physical individual through two different checklist rows.
  const reserved=new Set(a.candidates.filter(c=>c.basis!=='bare_covered').map(key));
  const groups=[];
+ // Fresh visual censuses have individually checked friendship evidence.
+ // Never fall back to quantity-only release proposals for these accounts.
+ if(a.reviewedReleaseOnly)return {eligible,groups,budgets};
  for(const f of projection.families){
   const v=catalog.get(key(f));
   if(!v||v.kind==='weather'||v.kind==='regional'||difficulty(f.category)==='S'||uncertain.has(f.species)||budgets[f.species]<=0||f.ordinary<2)continue;
