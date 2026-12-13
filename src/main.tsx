@@ -16,6 +16,7 @@ import {ScanManager} from './scan-manager';
 import {DecorOverview} from './allocation';
 import {classify,ordinaryTargets,projectDecor,type DecorAccount,type DecorCandidate} from './allocation-model';
 import { ManualForm, RecordHistory, recordTime, type RecordAction, type RecordPrefill, type SyncState } from './manual';
+import {BatchSeedWorkflow} from './batch-seeds';
 
 import {CloudGate,apiFetch,cloudBuild} from './cloud-auth';
 
@@ -59,10 +60,10 @@ function App(){
  function openRecord(prefill?:RecordPrefill){setRecordEntry(x=>({prefill,serial:x.serial+1}));navigate('plan');}
  function accept(s:SyncState<Data,Snapshot>){if(s.data.schemaVersion!==1||!s.current||!s.marks)throw new Error('同步資料格式不符');syncRef.current=s;setSync(s);setData(s.data);setOnline(true);setSyncError('');setError('');}
  async function submit(action:RecordAction){
-  if(busyRef.current||!online||!syncRef.current||date!=='latest')return;
+  if(busyRef.current||!online||!syncRef.current||date!=='latest')return false;
   busyRef.current=true;setBusy(true);setPendingAction(action);setFeedback('');++seq.current;
-  try{const state=syncRef.current;const res=await apiFetch('./api/action',{method:'POST',headers:{'Content-Type':'application/json','X-Pikmin-Action':'1'},body:JSON.stringify({requestId:crypto.randomUUID(),baseKey:state.baseKey,revision:state.revision,action})});const payload=await res.json();if(!res.ok)throw new Error(payload.error||'HTTP '+res.status);accept(payload);setRecordEntry(v=>({serial:v.serial+1}));setFeedbackKind('success');setFeedback(action.kind==='undo'?'已復原網站紀錄，庫存及建議已重新計算。':'已儲存並同步至所有裝置，今日建議已重新計算。');}
-  catch(e){setFeedbackKind('error');setFeedback('未能確認操作：'+String(e)+'。請核對最新紀錄，不要重複登記。');setOnline(false);}
+  try{const state=syncRef.current;const res=await apiFetch('./api/action',{method:'POST',headers:{'Content-Type':'application/json','X-Pikmin-Action':'1'},body:JSON.stringify({requestId:crypto.randomUUID(),baseKey:state.baseKey,revision:state.revision,action})});const payload=await res.json();if(!res.ok)throw new Error(payload.error||'HTTP '+res.status);accept(payload);if(action.kind!=='batch'&&action.kind!=='undoBatch')setRecordEntry(v=>({serial:v.serial+1}));setFeedbackKind('success');setFeedback(action.kind==='undoBatch'?'已復原整批網站紀錄。':action.kind==='undo'?'已復原網站紀錄，庫存及建議已重新計算。':action.kind==='batch'?'已一次同步 '+action.actions.length+' 筆操作，庫存與建議已更新。':'已儲存並同步至所有裝置，今日建議已重新計算。');return true;}
+  catch(e){setFeedbackKind('error');setFeedback('未能確認操作：'+String(e)+'。請核對最新紀錄，不要重複登記。');setOnline(false);return false;}
   finally{busyRef.current=false;setBusy(false);setPendingAction(null);void load();}
  }
  async function load(resetDate=false){
@@ -91,6 +92,7 @@ function App(){
  const lastUndo=!old&&sync?sync.latestUndo[account]:null;
  const latestOperation=lastUndo?sync?.history.find(e=>e.account===account&&e.id===lastUndo&&!e.archived&&!e.undone):undefined;
  const undo=()=>{if(lastUndo)void submit({account,kind:'undo',targetId:lastUndo});};
+ const undoLatest=()=>{if(lastUndo){if(latestOperation?.batchId&&(latestOperation.batchSize??1)>1)void submit({account,kind:'undoBatch',confirmed:true,targetId:lastUndo});else undo();}};
  const releaseUndo=lastUndo&&sync?.history.some(e=>e.id===lastUndo&&e.kind==='ordinaryRelease'&&!e.undone&&!e.archived)?lastUndo:null;
  const accountSwitch=<div className="account-switch" aria-label="選擇帳號">{ACCOUNTS.map(x=><button className={account===x.id?'active':''} key={x.id} aria-pressed={account===x.id} disabled={busy} onClick={()=>{setAccount(x.id);setFeedback('');setRecordEntry(v=>({serial:v.serial+1}))}}>{x.name}</button>)}</div>;
  const detail=validCounts(a), seedlings=a.seedling&&validSeeds(a.seedling)?a.seedling:undefined;
@@ -126,12 +128,15 @@ function App(){
   <Section title="八色庫存比較" desc="以下為所有已孵化個體（含活動款），不是已完成的常駐滿金心數量。"><div className="table-wrap"><table><thead><tr><th>種類</th><th>常駐目標</th>{ACCOUNTS.map(x=><th key={x.id}>{x.name}</th>)}</tr></thead><tbody>{COLORS.map((c,i)=><tr key={c.label}><td><Dot i={i}/></td><td>{data.targets[i]}</td>{ACCOUNTS.map(x=>{const k=snap.accounts[x.id];const n=validCounts(k)?k.counts![i]:null;const d=n===null?null:n-data.targets[i];return <td key={x.id}><span className="number">{n??'—'}</span>{d!==null&&<span className={'diff '+(d<0?'negative':d>0?'surplus':'neutral')}>{d>0?'+'+d:d===0?'達標':d}</span>}</td>})}</tr>)}</tbody><tfoot><tr><td>總計</td><td>{sum(data.targets)}</td>{ACCOUNTS.map(x=><td key={x.id}>{snap.accounts[x.id].total}</td>)}</tr></tfoot></table></div><p className="footnote">{snap.note}</p></Section>
 
  </>}
- {tab==='smart'&&(smart&&smartCensus?<TodayWorkspace a={smart.accounts[account]} projection={projection} stale={smartStale} editable={editable} total={a.total} capacity={data.capacity} items={seedItems} plan={!old&&online?sync?.dailyPlan:null} account={account} latestOperation={latestOperation} lastUndo={lastUndo} pendingAction={pendingAction} onComplete={action=>void submit(action)} onUndo={targetId=>{if(targetId===lastUndo)void submit({account,kind:'undo',targetId})}} onCollection={openCollection} onRecord={openRecord}/>:<section className="panel"><h2>今天要做什麼</h2><p className="footnote">此快照尚無智慧整理資料。可查看原有收藏或切換至最新盤點。</p><div className="v2-subnav"><button onClick={()=>navigate('decor')}>查看收藏</button><button onClick={()=>setDate('latest')}>回到目前狀態</button></div></section>)}
+ {tab==='smart'&&(smart&&smartCensus?<TodayWorkspace a={smart.accounts[account]} projection={projection} stale={smartStale} editable={editable} total={a.total} capacity={data.capacity} items={seedItems} plan={!old&&online?sync?.dailyPlan:null} account={account} latestOperation={latestOperation} lastUndo={lastUndo} pendingAction={pendingAction} onComplete={submit} onUndo={targetId=>{if(targetId===lastUndo)undoLatest()}} onCollection={openCollection} onRecord={openRecord}/>:<section className="panel"><h2>今天要做什麼</h2><p className="footnote">此快照尚無智慧整理資料。可查看原有收藏或切換至最新盤點。</p><div className="v2-subnav"><button onClick={()=>navigate('decor')}>查看收藏</button><button onClick={()=>setDate('latest')}>回到目前狀態</button></div></section>)}
  {tab==='collection'&&(smart&&smartCensus?<SmartInventory key={smartKey+'|'+collectionEntry.serial} data={smart} census={smartCensus} account={account} capacity={data.capacity} seedCapacity={data.seedCapacity} currentTotal={a.total} stale={smartStale} projection={projection} initialMode={collectionEntry.mode} initialFilter={collectionEntry.filter} collectionOnly onOpenRecord={editable?openRecord:undefined} recordItems={seedItems}/>:<section className="panel"><p>此快照沒有智慧清單，請查看原始圖鑑。</p><button className="refresh" onClick={()=>navigate('decor')}>飾品圖鑑 →</button></section>)}
  {tab==='decor'&&<>{census?<FullCensusInventory key={account+'|'+date} census={census} account={account}/>:<DecorWorkspace key={account+'|'+date} view={audit} account={account}/>}</>}
  {tab==='plan'&&<>
   {smart&&<p className="footnote view-note">可同步放生、取得、種植及拔起，也可登記有來源紀錄的個體取得飾品。未知款式只記錄確認的事實；歷史個體仍須核對。</p>}
-  <Section title="同步遊戲操作" desc="在遊戲完成放生、取得花苗、種植或拔起後登記。這裡只更新雲端紀錄，不會操作遊戲。"><QuickRecordActions editable={editable} onRecord={openRecord}/><ManualForm key={account+'|'+date+'|'+recordEntry.serial} prefill={recordEntry.prefill} account={account} counts={a.counts} releaseFamilies={projection&&!projection.collectionStale?projection.families:[]} uncertainSpecies={projection?.account.uncertainSpecies} items={seedItems} seeds={seedlings} total={a.total} capacity={data.capacity} seedCapacity={data.seedCapacity} disabled={!editable} onRecord={action=>void submit(action)}/><div className="undo-row"><button className="refresh" disabled={!editable||!lastUndo} onClick={undo}>復原此帳號最近一筆</button></div></Section>
+  <Section title="同步遊戲操作" desc="在遊戲完成操作後再登記，批次一次同步至雲端。">
+  <BatchSeedWorkflow key={account+'|'+date+'|'+recordEntry.serial} account={account} items={seedItems} stored={seedStored??0} planted={seedPlanted??0} seedCapacity={data.seedCapacity} free={Math.max(0,data.capacity-a.total)} editable={editable} prefill={recordEntry.prefill} onSubmit={submit}/>
+  <details className="v2-record-extra" open={recordEntry.prefill?.kind==='inventoryRelease'||recordEntry.prefill?.kind==='seedIdentify'}><summary>進階登記・其他放生與特殊花苗</summary><ManualForm key={account+'|'+date+'|'+recordEntry.serial} prefill={recordEntry.prefill} account={account} counts={a.counts} releaseFamilies={projection&&!projection.collectionStale?projection.families:[]} uncertainSpecies={projection?.account.uncertainSpecies} items={seedItems} seeds={seedlings} total={a.total} capacity={data.capacity} seedCapacity={data.seedCapacity} disabled={!editable} onRecord={action=>void submit(action)}/></details>
+  <div className="undo-row"><button className="refresh" disabled={!editable||!lastUndo} onClick={undo}>復原此帳號最近一筆</button>{latestOperation?.batchId&&(latestOperation.batchSize??1)>1&&<button className="refresh" disabled={!editable} onClick={undoLatest}>復原最近一批</button>}</div></Section>
   <Section title="本帳號最近操作"><RecordHistory entries={(sync?.history??[]).filter(e=>e.account===account).slice(0,8)}/><button className="refresh" onClick={()=>navigate('history')}>查看完整紀錄 →</button></Section>
   <details className="v2-record-extra" open={seedItems.some(x=>x.stage==='hatched'&&x.result?.status==='unadorned'&&!x.identityUncertain)}><summary>花苗履歷與培養完成紀錄</summary><SeedInventory key={account+'|'+date} view={audit} account={account} seeds={seedlings} items={seedItems} editable={editable} onRecord={action=>void submit(action)}/></details>
   <details className="v2-record-extra"><summary>進階培養缺額與歷史統計</summary>

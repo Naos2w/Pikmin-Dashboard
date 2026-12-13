@@ -1,4 +1,5 @@
 import {CATALOG} from '../src/decor-catalog.mjs';
+import {activitySeries} from '../src/activity-series.mjs';
 import {candidateBlock,collectionAssessment,difficulty} from '../src/smart-management.mjs';
 
 // Per-account policy is stored in Neon, outside immutable census snapshots.
@@ -20,6 +21,7 @@ export function eventGroupCount(census,changes,color,category,series){
  let n=v.count;
  for(const e of changes){
   if(e.kind==='release'||e.kind==='ordinaryRelease')return null;
+  if(e.kind==='hatch'&&e.color===color&&e.eventSeries===series&&activitySeries(e.eventSeries)?.category===category){n++;continue;}
   if(e.kind!=='inventoryRelease'||e.color!==color)continue;
   const d=e.releaseDetail;
   if(d?.kind==='unknown'||(d?.kind==='event'&&(!d.category||!d.series)))return null;

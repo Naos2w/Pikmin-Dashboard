@@ -118,13 +118,13 @@ export function applySeedDetails(a,items,op){
  const bucket=seedBucketCount(a,op.seedType,op.color,stage);
  if(op.seedId){
   const p=tagged.find(x=>x.id===op.seedId);assert(p,'指定花苗不在此帳號、類型或狀態。');
-  if(op.kind==='plant')p.stage='planted';
+  if(op.kind==='plant'){p.stage='planted';p.plantedAt=op.at;}
   else{
    assert(p.detail.knownColor===null||p.detail.knownColor===op.color,'孵化顏色與已確認的花苗顏色不符。');
    if(op.decorResult?.status==='decorated'&&isCatalogCategory(p.detail.category))assert(p.detail.category===op.decorResult.category,'孵化飾品與已知來源不符。');
    if(op.currentEvent)assert(!isCatalogCategory(p.detail.category),'普通來源花苗不能登記為當期活動。');
    if(op.decorResult?.status==='decorated')assert(p.detail.category!=='event','活動來源不能登記為普通飾品。');
-   p.stage='hatched';p.hatchRecordId=op.id;p.hatchedAt=op.at;p.hatchedColor=op.color;p.currentEvent=op.currentEvent;p.result=op.decorResult??{status:'unknown'};
+   p.stage='hatched';p.hatchRecordId=op.id;p.hatchedAt=op.at;p.hatchedColor=op.color;p.currentEvent=op.currentEvent;if(op.eventSeries)p.eventSeries=op.eventSeries;p.result=op.decorResult??{status:'unknown'};
   }
  }else if(tagged.length>0)assert(bucket>tagged.length,'此區花苗均已辨識，請選擇指定花苗，避免重複扣減。');
 }

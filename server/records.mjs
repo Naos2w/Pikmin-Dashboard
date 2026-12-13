@@ -4,6 +4,7 @@ import {ordinaryReleaseState,normalizeOrdinaryRelease} from './ordinary-release.
 import {projectSmartAccount,candidateBlock} from '../src/smart-management.mjs';
 import {dailyWindow,dailyAnchor,buildDailyPlan} from './daily-plan.mjs';
 import {eventGroupCount} from './release-policy.mjs';
+import {activitySeries,activitySeriesForLabel,activeActivitySeries} from '../src/activity-series.mjs';
 import {blankSeedDetails,normalizeSeedAction,applySeedDetails,validateSeedDetails,smartSeedBaseline} from './seed-provenance.mjs';
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, unlinkSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -169,7 +170,7 @@ function projectCore(d,events,before=Infinity){
   const active=relevant.filter(e=>e.kind!=='undo'&&!undone.has(e.id));
   for(const e of active){assert(accountIds.includes(e.account),'操作紀錄帳號不符。',500);const a=current.accounts[e.account];applySeedDetails(a,seedDetails[e.account],e);apply(a,marks[e.account],e,d);validateSeedDetails(a,seedDetails[e.account]);}
   const publicData=d.scanManager?.lease?{...d,scanManager:{...d.scanManager,lease:Object.fromEntries(Object.entries(d.scanManager.lease).filter(([k])=>k!=='tokenHash'))}}:d;
-  return {baseKey:key,revision:events.length,data:publicData,current,marks,seedDetails,smartChanges:Object.fromEntries(accountIds.map(id=>[id,active.filter(e=>e.account===id).map(e=>({id:e.id,kind:e.kind,color:e.color,seedId:e.seedId,decorResult:e.decorResult,currentEvent:e.currentEvent,hatchRecordId:e.hatchRecordId,quantity:e.quantity,releaseDetail:e.releaseDetail}))])),activeIds:active.map(e=>e.id),ordinaryRelease:before===Infinity?ordinaryReleaseState(d,events,current,key):null,
+  return {baseKey:key,revision:events.length,data:publicData,current,marks,seedDetails,smartChanges:Object.fromEntries(accountIds.map(id=>[id,active.filter(e=>e.account===id).map(e=>({id:e.id,kind:e.kind,color:e.color,seedId:e.seedId,decorResult:e.decorResult,currentEvent:e.currentEvent,hatchRecordId:e.hatchRecordId,eventSeries:e.eventSeries,quantity:e.quantity,releaseDetail:e.releaseDetail}))])),activeIds:active.map(e=>e.id),ordinaryRelease:before===Infinity?ordinaryReleaseState(d,events,current,key):null,
     latestUndo:Object.fromEntries(accountIds.map(id=>[id,active.findLast(e=>e.account===id)?.id??null])),
     history:events.slice(-300).reverse().map(e=>({...e,archived:e.baseKey!==key&&!carryIds.has(e.id),undone:undone.has(e.id)}))};
 }
@@ -197,14 +198,22 @@ function resolveRecommendation(x,state){
   }
   return {account:x.account,kind:'collect',seedType:'normal',color:species.indexOf(row.target.species),seedDetail:{category:row.target.category}};
 }
-export function transact(d,events,body,now=new Date().toISOString()){
-  const state=project(d,events,now);
+function transactInternal(d,events,body,now,stateInput){
+  const state=stateInput??project(d,events,now);
   assert(body&&typeof body==='object'&&typeof body.requestId==='string'&&/^[a-zA-Z0-9-]{12,100}$/.test(body.requestId),'請求識別碼無效。');
   const existing=events.find(e=>e.id===body.requestId);
   if(existing)return {events,state};
   assert(body.baseKey===state.baseKey&&body.revision===state.revision,'資料已被其他裝置或新盤點更新，請確認最新數量再操作。',409);
   const requested=body.action;assert(requested&&accountIds.includes(requested.account),'帳號無效。');
-  const x=requested.kind==='completeRecommendation'?resolveRecommendation(requested,state):requested;
+  if(requested.kind==='batch'||requested.kind==='undoBatch')return transactBatch(d,events,body,now,state);
+  let x=requested.kind==='completeRecommendation'?resolveRecommendation(requested,state):requested;
+  if(x.kind==='hatch'&&x.eventSeries!==undefined){
+    const series=activitySeries(x.eventSeries),item=state.seedDetails[x.account]?.find(p=>p.id===x.seedId);
+    assert(series&&series.colors.includes(x.color)&&item?.detail.category==='event','活動飾品或顏色不符，請確認實際孵化結果。',400);
+    const known=activitySeriesForLabel(item.detail.series);
+    assert(!known||known.id===series.id,'實際活動系列與已確認的花苗來源不符。',409);
+    x={...x,currentEvent:activeActivitySeries(now).some(v=>v.id===series.id)};
+  }
   const a=state.current.accounts[x.account];validateAccount(a,d);
   if(x.kind==='release'&&d.lastAttempt?.ordinaryVariantCensus)fail('新版逐款盤點已存在，舊候選索引僅供查閱。',409);
   const op=x.kind==='inventoryRelease'?normalizeInventoryRelease(x,state):x.kind==='ordinaryRelease'?normalizeOrdinaryRelease(x,state):normalizeSeedAction(x,['seedIdentify','seedDecorated'].includes(x.kind)?null:normalizeAction(x,a,state.marks[x.account]),state);
@@ -213,10 +222,48 @@ export function transact(d,events,body,now=new Date().toISOString()){
   }else if(op.kind==='release'&&state.marks[op.account].includes(op.candidate)===op.marked){
     return {events,state};
   }
+  if(x.kind==='hatch'&&x.eventSeries!==undefined)op.eventSeries=x.eventSeries;
   const recommendation=requested.kind==='completeRecommendation'?{date:requested.planDate,id:requested.recommendationId}:undefined;
   const next=[...events,{...op,id:body.requestId,baseKey:state.baseKey,at:now,...(recommendation?{recommendation}:{})}];
   const projected=project(d,next,now); // Validate replay and all capacity/underflow constraints before committing.
   return {events:next,state:projected};
+}
+// One revision-checked transaction, including all intermediate validation.
+// No persistent writes until the entire batch succeeds. Individual events
+// retain their own IDs, so existing inventory replay and undo still work.
+function transactBatch(d,events,body,now,state){
+  const x=body.action;
+  assert(x.confirmed===true,'請確認整批已在遊戲完成。',400);
+  assert(body.requestId.length<=80,'批次識別碼過長。',400);
+  let actions;
+  if(x.kind==='undoBatch'){
+    const last=events.find(e=>e.id===x.targetId);
+    assert(last&&last.account===x.account&&last.batchId&&state.latestUndo[x.account]===last.id,'只能復原該帳號最近一批操作。',409);
+    const active=new Set(state.activeIds);
+    actions=events.filter(e=>e.account===x.account&&e.batchId===last.batchId&&active.has(e.id)).reverse().map(e=>({account:x.account,kind:'undo',targetId:e.id}));
+  }else{
+    assert(Array.isArray(x.actions)&&x.actions.length>0&&x.actions.length<=30,'每批需有 1 至 30 筆操作。',400);
+    const allowed=new Set(['collect','plant','hatch','completeRecommendation','inventoryRelease']);
+    assert(x.actions.every(a=>a&&a.account===x.account&&allowed.has(a.kind)&&a.kind===x.actions[0].kind),'批次必須是同帳號、同類操作。',400);
+    actions=x.actions;
+    if(actions[0].kind==='completeRecommendation')assert(new Set(actions.map(a=>a.recommendationId)).size===actions.length,'批次不能重複勾選同一建議。',400);
+    if(['plant','hatch'].includes(actions[0].kind))assert(actions.every(a=>typeof a.seedId==='string')&&new Set(actions.map(a=>a.seedId)).size===actions.length,'請選擇不同的已辨識花苗。',400);
+  }
+  assert(actions.length>0&&actions.length<=30,'批次無有效操作。',409);
+  const ids=actions.map((_,i)=>i===0?body.requestId:body.requestId+'-'+i);
+  assert(!events.some(e=>ids.includes(e.id)),'批次識別碼已使用。',409);
+  let next=events,live=state;
+  for(let i=0;i<actions.length;i++){
+    const out=transactInternal(d,next,{requestId:ids[i],baseKey:live.baseKey,revision:live.revision,action:actions[i]},now,live);
+    assert(out.events.length===next.length+1,'批次操作未完整登記。',409);
+    next=out.events;live=out.state;
+    if(x.kind==='batch')Object.assign(next.at(-1),{batchId:body.requestId,batchSize:actions.length,batchIndex:i+1});
+    else next.at(-1).undoBatchId=body.requestId;
+  }
+  return {events:next,state:project(d,next,now)};
+}
+export function transact(d,events,body,now=new Date().toISOString()){
+  return transactInternal(d,events,body,now);
 }
 function defaultOrigins(){
   const path=resolve(root,'records/local-origins.json');

@@ -121,13 +121,13 @@ export function projectSmartAccount(account,families,items,changes,live){
   return {...r,assessment:a,decision:grow?'grow':'review',reason:grow?'可補足尚未觀察款式':'依已登記收藏重新評估，暫留'};
  });
  const plannedIds=changes.length?seedlings.filter(x=>x.ready||['allMissing','potential'].includes(x.status)).slice(0,account.plannedIds.length).map(x=>x.id):account.plannedIds;
- const unresolvedHatches=changes.filter(e=>e.kind==='hatch'&&!confirmed.has(e.id)).length;
+ const unresolvedHatches=changes.filter(e=>e.kind==='hatch'&&!confirmed.has(e.id)&&!e.eventSeries).length;
  const pendingGroups=[...new Set([
   ...items.filter(i=>i.stage==='hatched'&&!i.currentEvent&&i.result?.status!=='decorated'&&Number.isInteger(i.hatchedColor)&&categoryNames.has(i.detail.category)).map(i=>collectionGroup({category:i.detail.category,species:speciesOrder[i.hatchedColor]})),
   ...account.roster.filter(r=>r.assessment&&!removed.has(r.id)&&uncertainBare.has(r.species)).map(collectionGroup)
  ])];
  const boundHatches=new Set(items.filter(i=>i.stage==='hatched'&&(i.detail.category==='event'||(categoryNames.has(i.detail.category)&&Number.isInteger(i.hatchedColor)))).map(i=>i.hatchRecordId));
- const unboundHatches=changes.filter(e=>e.kind==='hatch'&&!e.currentEvent&&!confirmed.has(e.id)&&!boundHatches.has(e.id)).length;
+ const unboundHatches=changes.filter(e=>e.kind==='hatch'&&!e.currentEvent&&!e.eventSeries&&!confirmed.has(e.id)&&!boundHatches.has(e.id)).length;
  const candidates=account.candidates.filter(c=>!removed.has(c.id)&&!anonymousSpecies.has(c.species));
  return {account:{...account,stored,planted,ready:seedlings.filter(x=>x.ready).length,seedlings,roster,candidates,missing,plannedIds,uncertainSpecies:[...uncertainSpecies],pendingGroups},families:nextFamilies,rosterChanged,collectionStale:releases,confirmedAdditions:confirmed.size,unresolvedHatches,unknownSeeds:stored+planted-seedlings.length,changeCount:changes.length,pendingGroups,unboundHatches,recordedReleases:inventoryReleases.reduce((n,e)=>n+e.quantity,0)};
 }
@@ -154,14 +154,22 @@ export function buildAcquisitionPlan(account,families,{seedCapacity=30,stale=fal
   else if(unknownColors.has(g.category)){action='verify';reason='同來源已有顏色未辨識花苗，先核對顏色';}
   else if(!a.missing.length){action='verify';reason='基本系列有持有，但普通款尚未確認';}
   else if(unknownSeeds||unresolvedHatches){action='verify';reason='仍有未辨識花苗或孵化結果，先核對以免重複取得';}
+  else if(g.category==='themePark'){action='verify';reason='主題樂園暫停主動取得，旅遊遇到再評估';}
   else{action='acquire';reason=a.status==='allMissing'?'對應普通款皆未觀察':'可能補足缺款，款式隨機';}
   rows.push({...g,...a,id:k,label:categoryNames.get(g.category)??g.category,difficulty:difficulty(g.category),action,reason,conditions,seedIds:pots.map(x=>x.id),growOrdinals:individuals.map(x=>x.ordinal),pending:pending.has(k)});
  }
  const rank={acquire:0,growFirst:1,seedFirst:2,verify:3,complete:4};
- rows.sort((a,b)=>rank[a.action]-rank[b.action]||priority.indexOf(a.difficulty)-priority.indexOf(b.difficulty)||(a.conditions?1:0)-(b.conditions?1:0)||(['themePark','taco','zoo','battery'].includes(b.category)?1:0)-(['themePark','taco','zoo','battery'].includes(a.category)?1:0)||(a.status==='allMissing'?0:1)-(b.status==='allMissing'?0:1)||b.missing.length-a.missing.length||a.label.localeCompare(b.label,'zh-Hant')||speciesOrder.indexOf(a.species)-speciesOrder.indexOf(b.species));
+ rows.sort((a,b)=>rank[a.action]-rank[b.action]||priority.indexOf(a.difficulty)-priority.indexOf(b.difficulty)||(a.conditions?1:0)-(b.conditions?1:0)||(['taco','zoo','battery'].includes(b.category)?1:0)-(['taco','zoo','battery'].includes(a.category)?1:0)||(a.status==='allMissing'?0:1)-(b.status==='allMissing'?0:1)||b.missing.length-a.missing.length||a.label.localeCompare(b.label,'zh-Hant')||speciesOrder.indexOf(a.species)-speciesOrder.indexOf(b.species));
  const free=Math.max(0,seedCapacity-account.stored),eligible=rows.filter(x=>x.action==='acquire'),local=eligible.filter(x=>!x.conditions);
- // One pot per distinct source/color, capped by free storage. Never suggest deleting a pot.
- return {rows,free,eligible:eligible.length,shortlist:local.slice(0,free),conditional:eligible.filter(x=>x.conditions),counts:Object.fromEntries(Object.keys(rank).map(k=>[k,rows.filter(x=>x.action===k).length]))};
+ // Keep one candidate per category in each pass through a difficulty tier.
+ // This offers multiple reachable sources rather than filling the entire list
+ // with different colors from one rare location. Existing pots still take priority.
+ const ordered=[];
+ for(const level of priority){
+  const pool=local.filter(x=>x.difficulty===level);
+  while(pool.length){const seen=new Set();for(let i=0;i<pool.length;){const row=pool[i];if(seen.has(row.category)){i++;continue;}seen.add(row.category);ordered.push(row);pool.splice(i,1);}}
+ }
+ return {rows,free,eligible:eligible.length,shortlist:ordered.slice(0,free),conditional:eligible.filter(x=>x.conditions),counts:Object.fromEntries(Object.keys(rank).map(k=>[k,rows.filter(x=>x.action===k).length]))};
 }
 
 const require=(ok,msg)=>{if(!ok)throw Error(msg)};

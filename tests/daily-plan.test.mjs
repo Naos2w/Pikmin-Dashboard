@@ -137,3 +137,63 @@ test('uncertain release pauses affected emergency groups and exact event release
  assert.equal(b.events.at(-1).releaseDetail.series,'fifthAnniversaryToyJewelry');
  assert.throws(()=>send(d,b.events,'emergency-last-event',{account:'main',kind:'inventoryRelease',color:3,quantity:1,confirmed:true,releaseDetail:{kind:'event',category:'anniversary',series:'fifthAnniversaryToyJewelry'}}),e=>e.status===409);
 });
+
+test('batch seed lifecycle is atomic, idempotent, and preserves each seed identity',()=>{
+ const d=fixture(),now=t('10:00'),batch=actions=>({account:'main',kind:'batch',confirmed:true,actions});
+ const actions=[{account:'main',kind:'collect',seedType:'gold',seedDetail:{category:'event',series:'手搖鈴'}},{account:'main',kind:'collect',seedType:'gold',seedDetail:{category:'event',series:'2025裝飾'}}];
+ const initial=project(d,[],now),key=initial.baseKey,req={requestId:'batch-fixture-collect',baseKey:key,revision:0,action:batch(actions)};
+ const got=transact(d,[],req,now);assert.equal(got.events.length,2);assert.equal(got.state.current.accounts.main.seedling.gold,2);
+ assert.equal(got.events[0].batchSize,2);assert.equal(got.events[1].batchId,req.requestId);
+ assert.equal(transact(d,got.events,req,now).state.revision,2);
+ assert.throws(()=>send(d,got.events,'batch-full',batch(actions),now),e=>e.status===409);
+ assert.equal(got.events.length,2);
+ const ids=got.events.map(e=>e.id);
+ assert.throws(()=>send(d,got.events,'batch-duplicate',batch([0,0].map(n=>({account:'main',kind:'plant',seedType:'gold',seedId:ids[n]}))),now),e=>e.status===400);
+ assert.throws(()=>send(d,got.events,'batch-other-account',batch([{account:'main',kind:'plant',seedType:'gold',seedId:ids[0]},{account:'c1',kind:'plant',seedType:'gold',seedId:ids[1]}]),now),e=>e.status===400);
+ const p=send(d,got.events,'batch-plant',batch(ids.map(seedId=>({account:'main',kind:'plant',seedType:'gold',seedId}))),now);
+ assert.equal(p.state.current.accounts.main.seedling.gold,0);assert.equal(p.state.current.accounts.main.seedling.plantedGold,2);
+ assert.equal(p.state.seedDetails.main.filter(i=>i.stage==='planted').length,2);
+ assert.throws(()=>send(d,p.events,'batch-hatch-full',batch(ids.map((seedId,i)=>({account:'main',kind:'hatch',seedType:'gold',color:i,source:'planted',seedId,currentEvent:false,eventSeries:i?'ornament2025':'handbell'}))),now),e=>e.status===409);
+ assert.equal(p.events.length,4);
+ assert.equal(p.state.current.accounts.main.seedling.plantedGold,2);
+ const released=send(d,p.events,'batch-room',{account:'main',kind:'inventoryRelease',confirmed:true,color:5,quantity:1,releaseDetail:{kind:'unknown'}},now);
+ const h=send(d,released.events,'batch-hatch',batch(ids.map((seedId,i)=>({account:'main',kind:'hatch',seedType:'gold',color:i,source:'planted',seedId,currentEvent:false,eventSeries:i?'ornament2025':'handbell'}))),now);
+ assert.equal(h.state.current.accounts.main.total,300);
+ assert.equal(h.state.current.accounts.main.seedling.plantedGold,0);
+ assert.deepEqual(h.state.seedDetails.main.filter(i=>i.stage==='hatched').map(i=>i.eventSeries),['handbell','ornament2025']);
+ assert.ok(h.state.seedDetails.main.filter(i=>i.stage==='hatched').every(i=>i.currentEvent));
+ const undo=send(d,h.events,'batch-undo-hatch',{account:'main',kind:'undoBatch',confirmed:true,targetId:h.events.at(-1).id},now);
+ assert.equal(undo.state.current.accounts.main.total,298);assert.equal(undo.state.current.accounts.main.seedling.plantedGold,2);
+ assert.equal(undo.state.current.accounts.c1.total,299);
+});
+test('batch recommendation release is atomic, validates every row, and supports whole batch undo',()=>{
+ const d=fixture(),s=d.snapshots.at(-1);
+ d.managementPolicy={mode:'element-event-collection',freeTarget:10,elementMinimum:40,eventReviewThrough:'2026-12-31'};
+ s.fullCensus.accounts.main.families.push({category:'roadside',series:'greenSticker',species:'ice',ordinary:4,rare:0,familyOnly:0,count:4});
+ const p=plan(d,[]),rows=p.accounts.main.release,actions=rows.map(row=>complete(p,row));
+ assert.equal(rows.length,3);
+ assert.throws(()=>send(d,[],'batch-invalid',{account:'main',kind:'batch',confirmed:true,actions:[actions[0],{...actions[1],recommendationId:'not-a-recommendation'}]}),e=>e.status===409);
+ const a=send(d,[],'batch-release',{account:'main',kind:'batch',confirmed:true,actions});
+ assert.equal(a.state.current.accounts.main.total,296);assert.equal(a.state.dailyPlan.accounts.main.release.filter(x=>x.status==='done').length,3);
+ assert.equal(a.state.current.accounts.c1.total,299);
+ const u=send(d,a.events,'batch-release-undo',{account:'main',kind:'undoBatch',confirmed:true,targetId:a.events.at(-1).id});
+ assert.equal(u.state.current.accounts.main.total,299);assert.equal(u.state.dailyPlan.accounts.main.release.filter(x=>x.status==='pending').length,3);
+});
+test('theme park is paused for new acquisition and shortlist diversifies sources',()=>{
+ const d=fixture(),s=d.snapshots.at(-1);d.seedCapacity=10;
+ const p=plan(d,[]);
+ assert.ok(p.accounts.main.acquire.length>1);
+ assert.ok(p.accounts.main.acquire.every(x=>x.target.category!=='themePark'));
+ assert.equal(new Set(p.accounts.main.acquire.slice(0,3).map(x=>x.target.category)).size,3);
+});
+test('current-event hatch rejects unsupported ice ball ornament and incorrect known series',()=>{
+ const d=fixture(),now=t('10:00');
+ const b=send(d,[],'ball-gold',{account:'main',kind:'collect',seedType:'gold',seedDetail:{category:'event',series:'裝飾球'}},now);
+ const seedId=b.events.at(-1).id;
+ const p=send(d,b.events,'ball-plant',{account:'main',kind:'plant',seedType:'gold',seedId},now);
+ const hatch={account:'main',kind:'hatch',seedType:'gold',source:'planted',seedId,color:7,currentEvent:false,eventSeries:'ballOrnament'};
+ assert.throws(()=>send(d,p.events,'ball-ice',hatch,now),e=>e.status===400);
+ assert.throws(()=>send(d,p.events,'ball-wrong',{...hatch,color:0,eventSeries:'handbell'},now),e=>e.status===409);
+ const h=send(d,p.events,'ball-good',{...hatch,color:0},now);
+ assert.equal(h.events.at(-1).eventSeries,'ballOrnament');assert.equal(h.events.at(-1).currentEvent,true);
+});
