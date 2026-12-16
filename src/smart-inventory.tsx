@@ -5,6 +5,8 @@ import {SpeciesIcon} from './visual-icons';
 import type {FullCensus} from './full-census';
 import type {RecordPrefill,SeedItem} from './manual';
 import {candidatePrefill} from './workspace-v2';
+import {ReleaseReviewList} from './daily-strategy';
+import type {DailyStrategy} from './daily-checklist-model';
 import {capacityPlan,collectionAssessment,difficulty,seedRank,candidateBlock,buildReplacementBatch,buildAcquisitionPlan,type AcquisitionAction,type SmartManagement,type Seed,type Decision,type Assessment,type SmartProjection} from './smart-management.mjs';
 import './ordinary-audit.css';
 import './smart-inventory.css';
@@ -22,7 +24,7 @@ const t=(v:string)=>v.slice(0,16).replace('T',' ');
 function Metric({label,value,sub}:{label:string;value:number|string;sub?:string}){return <div className="audit-metric"><span>{label}</span><strong>{value}</strong>{sub&&<small>{sub}</small>}</div>}
 function Species({value}:{value:Species|'gold'|'large'}){return <span className="audit-species">{value==='gold'||value==='large'?<i style={{background:value==='gold'?'#c8a148':'#9ca3af'}}/>:<SpeciesIcon species={value}/>} {color(value)}</span>}
 function AssessmentText({row}:{row:Assessment}){return <div className="smart-details"><strong>{STATUS[row.status]}</strong>{!!row.missing.length&&<span>未觀察：{row.missing.join('、')}</span>}{!!row.uncertain.length&&<span>普通款未確認：{row.uncertain.join('、')}</span>}{!!row.held.length&&<span>已確認：{row.held.join('、')}</span>}</div>}
-export function SmartInventory({data,census,account,capacity,currentTotal,stale,projection,seedCapacity=30,onOpenRecord,recordItems=[],preferredSpecies=[],initialMode='daily',initialFilter='all',collectionOnly=false}:{data:SmartManagement;census:FullCensus;account:AuditAccountId;capacity:number;currentTotal:number;stale:boolean;projection?:SmartProjection|null;seedCapacity?:number;onOpenRecord?:(prefill?:RecordPrefill)=>void;recordItems?:SeedItem[];preferredSpecies?:Species[];initialMode?:Mode;initialFilter?:string;collectionOnly?:boolean}){
+export function SmartInventory({data,census,account,capacity,currentTotal,stale,projection,seedCapacity=30,onOpenRecord,recordItems=[],preferredSpecies=[],dailyStrategy,initialMode='daily',initialFilter='all',collectionOnly=false}:{data:SmartManagement;census:FullCensus;account:AuditAccountId;capacity:number;currentTotal:number;stale:boolean;projection?:SmartProjection|null;seedCapacity?:number;onOpenRecord?:(prefill?:RecordPrefill)=>void;recordItems?:SeedItem[];preferredSpecies?:Species[];dailyStrategy?:DailyStrategy;initialMode?:Mode;initialFilter?:string;collectionOnly?:boolean}){
  const a=data.accounts[account],free=Math.max(0,capacity-currentTotal);
  const rosterStale=stale||!!projection?.rosterChanged;
  const primaryIds=rosterStale?[]:a.candidates.filter(x=>x.tier==='primary'&&!candidateBlock(a,x)).map(x=>x.id);
@@ -57,7 +59,7 @@ export function SmartInventory({data,census,account,capacity,currentTotal,stale,
   <div className="audit-heading"><div><h2>{ACCOUNT_LABEL[account]}・智慧庫存整理</h2><p>收藏優先 → 培養／孵化 → 按需求替換</p></div><span className="audit-ready">唯讀試算</span></div>
   <details className="smart-provenance">
     <summary>資料基準：飾品 {data.rosterCaptureDate} · 花苗 {t(a.observedAt)}</summary>
-    <p>原始盤點序號不是遊戲永久 ID。未核實心數一律保留；忽略最愛，保護四紅心及金心，稀有度不作收集目標。</p>
+    <p>原始盤點序號不是遊戲永久 ID。未核實心數、最愛、金心及唯一款保留；歷史試算保護四紅心，今日同色同款無金心重複個體可列第二順位覆核。</p>
     {projection&&<p>有效手動紀錄 {projection.changeCount} 筆；確認新增普通飾品 {projection.confirmedAdditions} 隻；普通飾品結果未確認 {projection.unresolvedHatches} 隻；來源未辨識花苗 {projection.unknownSeeds} 株。不是即時遊戲辨識。</p>}
   </details>
   {!!a.uncertainSpecies?.length&&<p className="notice">{a.uncertainSpecies.map(x=>color(x)).join('、')}有只確認顏色的放生紀錄，暫不判定這些顏色的缺款；其他顏色仍可分析。</p>}
@@ -66,6 +68,7 @@ export function SmartInventory({data,census,account,capacity,currentTotal,stale,
   {!stale&&rosterStale&&<p className="notice">個體庫存已有變動；花苗及確認款式已重算，歷史候選不再自動安排；已在遊戲完成的放生可登記。</p>}
   <div className="smart-inventory-line"><span>皮克敏 <b>{currentTotal}/{capacity}</b></span><span>未種花苗 <b>{a.stored}/{seedCapacity}</b></span><span>已種植 <b>{a.planted}</b>（成熟 {a.ready}）</span></div>
   <div ref={navRef} className="audit-segments smart-nav" role="group" aria-label={collectionOnly?'收藏分類':'智慧管理類型'}>{collectionOnly?<>{([{mode:'roster',filter:'grow',label:'待培養'},{mode:'seed',filter:'all',label:'花苗'},{mode:'acquire',filter:'acquire',label:'取得建議'},{mode:'release',filter:'all',label:'整理候選'},{mode:'missing',filter:'all',label:'缺款'},{mode:'acquire',filter:'complete',label:'已確認完整'},{mode:'roster',filter:'all',label:'全部個體'},{mode:'batch',filter:'all',label:'替換試算'}] as const).map(x=>{const active=mode===x.mode&&(x.mode==='acquire'?decision===x.filter:x.mode==='roster'?x.filter==='grow'?decision==='grow':decision!=='grow':true);return <button key={x.label} className={active?'selected':''} aria-pressed={active} onClick={()=>modeChange(x.mode,x.filter)}>{x.label}</button>})}</>:modes.map(([k,v])=><button key={k} className={mode===k?'selected':''} aria-pressed={mode===k} onClick={()=>modeChange(k)}>{v}</button>)}</div>
+  {mode==='release'&&!stale&&dailyStrategy&&<ReleaseReviewList s={dailyStrategy} standalone/>}
   {mode==='daily'&&<section className="smart-daily" aria-label="每日行動清單">
     <div className="audit-heading"><div><h2>每日行動清單</h2><p>先處理現有資源，再補缺款。所有候選須在遊戲中確認。</p></div>{onOpenRecord&&<button className="refresh" onClick={()=>onOpenRecord()}>登記進度</button>}</div>
     {stale?<p className="notice">目前無法安排新行動，請先核對資料。仍可查看各歷史清單。</p>:<div className="smart-action-grid">
@@ -126,7 +129,7 @@ export function SmartInventory({data,census,account,capacity,currentTotal,stale,
   </div>}
   {mode==='seed'&&<div className="smart-new"><strong>新取得花苗｜假設試算</strong><div className="smart-controls"><label>來源<select value={extraCategory} onChange={e=>setExtraCategory(e.target.value)}>{CATEGORIES.map(v=><option value={v.id} key={v.id}>{v.name}</option>)}</select></label><label>種類<select value={extraSpecies} onChange={e=>setExtraSpecies(e.target.value as Species)}>{SPECIES.map(v=><option key={v} value={v}>{color(v)}</option>)}</select></label><button className="refresh" disabled={!canSelect} onClick={()=>{const id='virtual'+serial;setSerial(serial+1);setExtra([...extra,{id,ordinal:null,species:extraSpecies,category:extraCategory,label:cat(extraCategory),series:null,ready:false,planted:false,difficulty:difficulty(extraCategory),...extraAssessment}]);setHatches([...hatches,id])}}>加入假設孵化</button></div><AssessmentText row={extraAssessment}/><p className="footnote">不登記為實際取得。離開頁面後清除；多款式不預估機率。</p></div>}
   {mode==='roster'&&<div className="audit-mini-list">{Object.entries(DECISION).map(([k,v])=><span key={k}><b>{counts[k]}</b>{v}</span>)}</div>}
-  {mode==='release'&&<><p className="notice">剩 {a.candidates.length} 筆歷史候選供核對；不是放生核准。先確認同一個體及實際操作，再登記。已放生者會從候選移除。</p>{onOpenRecord&&<button className="refresh" onClick={()=>onOpenRecord({kind:'inventoryRelease'})}>手動同步已放生 →</button>}</>}
+  {mode==='release'&&<><p className="notice">以下為歷史候選（共 {a.candidates.length} 筆），與上方今日推薦分開；不是放生核准。先確認同一個體及實際操作，再登記。已放生者會從候選移除。</p>{onOpenRecord&&<button className="refresh" onClick={()=>onOpenRecord({kind:'inventoryRelease'})}>手動同步已放生 →</button>}</>}
   {mode==='missing'&&<p className="footnote">未觀察＝原始持有快照與已確認手動紀錄皆未觀察該基本系列，不等於圖鑑未解鎖。稀有度未細分的普通款另列；按取得難度排序。</p>}
   {listMode&&<><div className="audit-search smart-filters"><label>搜尋<input value={query} onChange={e=>{setQuery(e.target.value);setLimit(PAGE_SIZE)}} placeholder="分類、顏色、款式"/></label><label>分類<select value={kind} onChange={e=>{setKind(e.target.value);setLimit(PAGE_SIZE)}}><option value="all">全部</option>{CATEGORIES.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}{['event','holiday','anniversary','halloween','mooncake','nintendo'].map(v=><option key={v} value={v}>{v}</option>)}</select></label><label>種類<select value={species} onChange={e=>{setSpecies(e.target.value);setLimit(PAGE_SIZE)}}><option value="all">全部</option>{[...SPECIES,'gold' as const,'large' as const].map(v=><option key={v} value={v}>{color(v)}</option>)}</select></label><label>判斷<select value={decision} onChange={e=>{setDecision(e.target.value);setLimit(PAGE_SIZE)}}><option value="all">全部</option>{Object.entries(options).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label></div>
   <p className="audit-result-count">符合 {shown} 筆{shown>limit?'・顯示前 '+limit+' 筆':''}</p>
