@@ -60,3 +60,19 @@ export const CATALOG_UNCERTAINTY='外部目錄未逐款與手機核實；實際�
 export const speciesIndex=s=>species.indexOf(s);
 export const isCatalogCategory=s=>CATEGORIES.some(x=>x.id===s);
 export const isCatalogVariant=(category,series,color)=>CATALOG.some(v=>v.category===category&&v.series===series&&(color===null||color===undefined||v.species===species[color]));
+
+// Collection view reads current held evidence, not the game's unlock history.
+// A family-only match or uncertain source/color is never counted as owned.
+export function collectionCards(families,{uncertainSpecies=[],unresolvedGroups=[],unreliable=false}={}){
+ const byKey=new Map((families??[]).map(v=>[[v.category,v.series,v.species].join('|'),v]));
+ const guarded=new Set(uncertainSpecies),unresolved=new Set(unresolvedGroups),cats=new Map();
+ for(const v of CATALOG.filter(v=>v.kind!=='rare')){
+  const f=byKey.get([v.category,v.series,v.species].join('|'));
+  const state=unreliable||guarded.has(v.species)||unresolved.has(v.category+'|'+v.species)?'unknown':f?.ordinary>0?'held':f?.familyOnly>0?'unknown':'missing';
+  if(!cats.has(v.category))cats.set(v.category,{id:v.category,name:v.categoryName,series:new Map()});
+  const cat=cats.get(v.category);
+  if(!cat.series.has(v.series))cat.series.set(v.series,{id:v.series,name:v.name,slots:[]});
+  cat.series.get(v.series).slots.push({species:v.species,state,count:state==='held'?f.ordinary:null});
+ }
+ return [...cats.values()].map(c=>({...c,series:[...c.series.values()]}));
+}

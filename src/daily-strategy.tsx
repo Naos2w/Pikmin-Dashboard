@@ -12,7 +12,7 @@ function ExpandList<T extends {id:string}>({rows,render,empty}:{rows:T[];render:
 }
 function ReviewRow({r}:{r:StrategyReview}){
  const position=r.section&&r.row&&r.col?` · ${r.section==='squad'?'小隊':r.section==='standby'?'待命區':'清單'} 第 ${r.row} 列 / ${r.col} 格` : '';
- return <div className="strategy-row" key={r.id}><Icon species={r.species} category={r.category}/><div><strong>{speciesLabel(r.species)} · {r.label}{r.ordinal?' · #'+r.ordinal:' × '+r.quantity}</strong><small>{r.hearts!==undefined?`盤點約 ${r.hearts.toFixed(2)} 紅心 · ${r.heartSlots??'？'} 心槽 · `:''}{r.favorite==='nonFavorite'?'盤點非最愛':'最愛狀態待核對'}{position}</small>{!!r.keeperOrdinals?.length&&<small>同款保留者 {r.keeperOrdinals.map(n=>'#'+n).join('、')} · 盤點 {r.held} 隻</small>}<small>{r.reason}</small></div><span className={'strategy-status '+(r.tier==='check'?'':'conditional')}>{r.tier==='protected'?'保留':r.tier==='conditional'?'第二順位':'待核對'}</span></div>
+ return <div className="strategy-row" key={r.id}><Icon species={r.species} category={r.category}/><div><strong>{speciesLabel(r.species)} · {r.label}{r.ordinal?' · #'+r.ordinal:' × '+r.quantity}</strong><small>{r.hearts!==undefined?`盤點約 ${r.hearts.toFixed(2)} 紅心 · ${r.heartSlots??'？'} 心槽 · `:''}{r.favorite==='nonFavorite'?'盤點非最愛':'最愛狀態待核對'}{position}</small>{!!r.keeperOrdinals?.length&&<small>同款保留者 {r.keeperOrdinals.map(n=>'#'+n).join('、')} · 盤點 {r.held} 隻</small>}<details className="release-row-evidence"><summary>核對依據</summary><small>{r.reason}</small></details></div><span className={'strategy-status '+(r.tier==='check'?'':'conditional')}>{r.tier==='protected'?'保留':r.tier==='conditional'?'第二順位':'待核對'}</span></div>
 }
 // Shared recommendation list: the entries are evidence for review, not
 // checklist action IDs. They must never be counted in a batch sync.
@@ -28,12 +28,19 @@ export function ReleaseReviewList({s,standalone=false}:{s:DailyStrategy;standalo
   {!!(low.length+conditional.length)&&<p className="strategy-note">盤點編號及位置不是遊戲固定識別碼；{s.review[0]?.observedAt?'個體盤點 '+dateTime(s.review[0].observedAt)+'。':''}請確認同款保留者、非最愛及實際友好度。若圖鑑缺款或有金心請保留。此區不能直接勾選同步；遊戲實際放生後再登記。</p>}
  </section>;
 }
+export function PlantRecommendation({s}:{s:DailyStrategy}){
+ const candidates=s.seeds.filter(r=>!r.planted&&r.action!=='eventReview');
+ const planted=s.seeds.filter(r=>r.planted),verify=s.seeds.filter(r=>!r.planted&&r.action==='eventReview');
+ return <div className="v3-plant-recommendation">
+  <p className="daily-check-note">已種植 {s.planted} 株 · 成熟 {planted.filter(r=>r.ready).length} 株</p>
+  {s.afterHatchNeed>0&&<p className="v2-warning">先依放生推薦騰出空間；以下是後續種植優先順序。</p>}
+  <ExpandList rows={candidates} empty="目前沒有優先種植的花苗。" render={r=><div key={r.id} className="strategy-row"><Icon species={r.species} category={r.category}/><div><strong>{speciesLabel(r.species)} · {r.series??r.label}</strong><small>{r.category==='event'?'當期活動':r.missing.length?'補缺：'+r.missing.join('、'):'來源待核對'}</small></div><span className="strategy-status">{r.action==='event'?'活動優先':r.difficulty+' 級'}</span></div>}/>
+  {!!verify.length&&<details className="daily-completed"><summary>非當期／來源待確認（{verify.length} 株，暫緩種植）</summary>{verify.map(r=><div key={r.id} className="strategy-row"><Icon species={r.species} category={r.category}/><div><strong>{speciesLabel(r.species)} · {r.series??r.label}</strong></div><span className="strategy-status conditional">待核對</span></div>)}</details>}
+ </div>;
+}
 export function DailyStrategyPanel({plan,account,s}:{plan:DailyPlan;account:AccountId;s:DailyStrategy}){
- const names={main:'主帳號',c1:'C1',c2:'C2'} as const;
- return <section className="panel daily-strategy" aria-label="每日整理策略">
-  <div className="management-heading"><div><h3>{plan.date.slice(5).replace('-','/')} 每日整理策略</h3><p>依最新同步庫存安排活動及普通飾品培養。放生候選統一在上方「推薦放生」。</p></div><span className="strategy-fresh">版本 {plan.revision} · {names[account]}</span></div>
-  <div className="strategy-metrics"><div><span>目前剩餘</span><strong>{s.free}<small> 格</small></strong></div><div><span>立即須整理</span><strong>{s.nowNeed}<small> 隻</small></strong></div><div><span>孵化後維持 {s.reserve} 格</span><strong>{s.afterHatchNeed}<small> 隻</small></strong><small>含已種植 {s.planted} 株</small></div></div>
-  <div className="strategy-summary">{s.nowNeed>0?<strong>先整理，再安排新花苗；已種植的活動苗優先。</strong>:<strong>已達目前容量目標；依孵化後需求規劃。</strong>}<p>下次換日 {dateTime(plan.nextRefreshAt)}（台灣時間）。每次同步亦會更新，不需等到換日。</p></div>
+ return <section className="panel daily-strategy" aria-label="推薦培養">
+  <div className="management-heading"><div><h3>推薦培養</h3><p>先培養當期活動，再補普通飾品及常備戰力。</p></div><span className="strategy-fresh">{plan.date.slice(5).replace('-','/')}</span></div>
   <div className="strategy-columns">
    <article className="strategy-section"><h4>當期活動戰力培養 <span>{(s.eventGrowth??[]).filter(r=>r.stage!=='verify').length} 隻待培養</span></h4><ExpandList rows={(s.eventGrowth??[]).filter(r=>r.stage!=='verify')} empty="暫無已辨識的待培養活動個體。" render={r=><div key={r.id} className="strategy-row"><Icon species={r.species} category={r.category}/><div><strong>{speciesLabel(r.species)} · {r.label}</strong><small>{r.origin}{r.ordinal?' #'+r.ordinal:''}{r.hearts!==null?' · 約 '+r.hearts.toFixed(2)+' 紅心':''}</small></div><span className="strategy-status">{r.stage==='red'?'先升紅心':r.stage==='new'?'新孵化':'進階金心'}</span></div>}/>
     {!!s.eventGrowth?.some(r=>r.stage==='verify')&&<details className="daily-completed"><summary>金心或心數待確認（{s.eventGrowth.filter(r=>r.stage==='verify').length} 隻）</summary>{s.eventGrowth.filter(r=>r.stage==='verify').map(r=><div key={r.id} className="strategy-row"><Icon species={r.species} category={r.category}/><div><strong>{speciesLabel(r.species)} · {r.label}</strong><small>{r.origin}{r.ordinal?' #'+r.ordinal:''} · 確認是否已滿金心</small></div><span className="strategy-status conditional">待核對</span></div>)}</details>}
@@ -42,8 +49,7 @@ export function DailyStrategyPanel({plan,account,s}:{plan:DailyPlan;account:Acco
    <article className="strategy-section"><h4>過渡期・普通飾品補缺 <span>{s.growth.length} 組</span></h4><ExpandList rows={s.growth} empty="目前沒有已核實可補缺件的個體。" render={r=><div key={r.id} className="strategy-row"><Icon species={r.species} category={r.category}/><div><strong>{speciesLabel(r.species)} · {r.label}</strong><small>{r.origin}{r.ordinal?' #'+r.ordinal:''} · 缺 {r.missing.join('、')}</small></div><span className="strategy-status">{r.difficulty} 級</span></div>}/>
    </article>
    <article className="strategy-section"><h4>過渡期・普通常備戰力 <span>{s.ordinaryTraining?.length??0} 隻</span></h4><ExpandList rows={s.ordinaryTraining??[]} empty="暫無已辨識的普通款保留者需升心。" render={r=><div key={r.id} className="strategy-row"><Icon species={r.species} category={r.category}/><div><strong>{speciesLabel(r.species)} · {r.label}</strong><small>{r.origin}{r.ordinal?' #'+r.ordinal:''}{r.hearts!==null?' · 約 '+r.hearts.toFixed(2)+' 紅心':''}</small></div><span className="strategy-status">{r.stage==='red'?'升紅心':'進階金心'}</span></div>}/><p className="strategy-note">活動以外的花蜜投入普通款保留者，元素隊優先。已列放生候選的重複款不再培養。</p></article>
-   <article className="strategy-section"><h4>花苗優先順序 <span>{s.seeds.length} 株</span></h4><ExpandList rows={s.seeds} empty="暫無優先花苗。" render={r=><div key={r.id} className="strategy-row"><Icon species={r.species} category={r.category}/><div><strong>{speciesLabel(r.species)} · {r.series??r.label}</strong><small>{r.category==='event'?(r.action==='eventReview'?'非當期或系列不明，先確認':'活動花苗'):r.missing.length?'缺 '+r.missing.join('、'):'來源待核對'}</small></div><span className="strategy-status">{r.planted?r.ready?'已成熟':'已種植':r.action==='event'?'當期優先':r.action==='eventReview'?'活動待核對':r.difficulty+' 級'}</span></div>}/><p className="strategy-note">普通苗同色同來源先種一株，若已有可培養個體則先培養。庫存滿時先暫緩孵化。</p>
-   </article>
+
   </div>
  </section>
 }

@@ -105,3 +105,44 @@ test('release recommendation placement and advisory-only sync boundary (source c
  assert.doesNotMatch(panels.slice(panels.indexOf('export function DailyStrategyPanel')),/<ReviewRow/);
  assert.match(inventory,/mode==='release'&&!stale&&dailyStrategy&&<ReleaseReviewList/);
 });
+
+import {CATALOG,collectionCards} from '../src/decor-catalog.mjs';
+test('collection cards show exact non-rare color slots and keep held, missing and uncertain separate',()=>{
+ const restaurant=CATALOG.filter(v=>v.category==='restaurant'&&v.kind!=='rare');
+ const families=restaurant.filter(v=>v.species!=='blue').map(v=>family(v.species,v.category,v.series,1));
+ const cards=collectionCards(families);
+ const slots=cards.find(c=>c.id==='restaurant').series[0].slots;
+ assert.equal(slots.filter(s=>s.state==='held').length,7);
+ assert.equal(slots.find(s=>s.species==='blue').state,'missing');
+ const allSlots=cards.flatMap(c=>c.series.flatMap(s=>s.slots));
+ assert.equal(allSlots.length,418);
+ assert.equal(cards.length,43);
+ assert.equal(cards.find(c=>c.id==='restaurant').series.length,1);
+ assert.deepEqual(cards.find(c=>c.id==='rain').series.map(s=>s.slots.map(v=>v.species)),[['blue'],['blue'],['blue']]);
+ assert.ok(cards.find(c=>c.id==='battery').series.every(s=>s.slots.length===1&&s.slots[0].species==='yellow'));
+ assert.ok(!cards.find(c=>c.id==='water').series[0].slots.some(s=>s.species==='ice'));
+});
+test('collection cards never turn an unresolved identity or rare-only evidence into false ordinary ownership',()=>{
+ const families=[family('red','restaurant','chefHat',2),{...family('blue','restaurant','chefHat',0),count:1,familyOnly:1},{...family('yellow','restaurant','chefHat',0),count:1,rare:1},family('white','restaurant','chefHat',1)];
+ const get=(opts)=>Object.fromEntries(collectionCards(families,opts)[0].series[0].slots.map(v=>[v.species,[v.state,v.count]]));
+ assert.deepEqual(get({}).red,['held',2]);
+ assert.deepEqual(get({}).blue,['unknown',null]);
+ assert.deepEqual(get({}).yellow,['missing',null]);
+ assert.deepEqual(get({uncertainSpecies:['red']}).red,['unknown',null]);
+ assert.deepEqual(get({unresolvedGroups:['restaurant|white']}).white,['unknown',null]);
+ assert.ok(Object.values(get({unreliable:true})).every(v=>v[0]==='unknown'));
+});
+test('task-first homepage, new collection grid and custom release use existing sync paths (source contract)',()=>{
+ const main=readFileSync(new URL('../src/main.tsx',import.meta.url),'utf8');
+ const workspace=readFileSync(new URL('../src/workspace-v2.tsx',import.meta.url),'utf8');
+ const manual=readFileSync(new URL('../src/manual.tsx',import.meta.url),'utf8');
+ assert.match(main,/label:'帳號管理',page:'smart'.*label:'種植管理',page:'plan'.*label:'飾品圖鑑',page:'decor'.*label:'歷史紀錄',page:'history'/);
+ assert.match(main,/<DecorCollectionGrid.*census=\{smartCensus\}/);
+ assert.match(main,/客製化放生.*<ManualForm releaseOnly/);
+ assert.match(main,/<ManualForm hideRelease/);
+ assert.match(main,/<BatchSeedWorkflow/);
+ assert.match(workspace,/<TaskCard icon="release" title="推薦放生"/);
+ assert.match(workspace,/<TaskCard icon="seed" title="推薦種植"/);
+ assert.match(workspace,/<TaskCard icon="acquire" title="推薦取得"/);
+ assert.match(manual,/releaseOnly\?'inventoryRelease'/);
+});
