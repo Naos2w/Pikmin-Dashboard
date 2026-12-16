@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {buildDailyStrategy} from '../server/daily-strategy.mjs';
 const targets=[40,40,40,20,40,15,40,15];
 const family=(species,category,series,ordinary)=>({species,category,series,ordinary,count:ordinary,rare:0,familyOnly:0});
@@ -86,4 +87,21 @@ test('ordinary transition training only includes exact ordinary keepers, never d
  assert.ok(s.ordinaryTraining.some(r=>r.id==='keeper:p6'));
  assert.ok(!s.ordinaryTraining.some(r=>r.id==='keeper:p7'||r.id==='keeper:p3'||r.id==='keeper:p5'));
  assert.ok(s.ordinaryTraining.every(r=>!s.review.some(q=>q.ordinal===r.ordinal)));
+});
+
+test('release recommendation placement and advisory-only sync boundary (source contract)',()=>{
+ const workspace=readFileSync(new URL('../src/workspace-v2.tsx',import.meta.url),'utf8');
+ const panels=readFileSync(new URL('../src/daily-strategy.tsx',import.meta.url),'utf8');
+ const inventory=readFileSync(new URL('../src/smart-inventory.tsx',import.meta.url),'utf8');
+ const card=workspace.slice(workspace.indexOf('<TaskCard icon="release"'),workspace.indexOf('<TaskCard icon="acquire"'));
+ assert.match(card,/<ReleaseReviewList s=\{strategy\}\/>/);
+ assert.match(card,/count=\{countPending\(p.release\)\+reviewTotal\}/);
+ assert.match(card,/!showRows\(p.release\).length&&!reviewTotal/);
+ assert.match(workspace,/queuedRelease=selectedRows\(p.release\)/);
+ const review=panels.slice(panels.indexOf('export function ReleaseReviewList'),panels.indexOf('export function DailyStrategyPanel'));
+ assert.match(review,/第一順位/);
+ assert.match(review,/第二順位/);
+ assert.doesNotMatch(review,/<input|<button|onChange=|onClick=/);
+ assert.doesNotMatch(panels.slice(panels.indexOf('export function DailyStrategyPanel')),/<ReviewRow/);
+ assert.match(inventory,/mode==='release'&&!stale&&dailyStrategy&&<ReleaseReviewList/);
 });
