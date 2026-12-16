@@ -14,19 +14,27 @@ function ReviewRow({r}:{r:StrategyReview}){
  const position=r.section&&r.row&&r.col?` · ${r.section==='squad'?'小隊':r.section==='standby'?'待命區':'清單'} 第 ${r.row} 列 / ${r.col} 格` : '';
  return <div className="strategy-row" key={r.id}><Icon species={r.species} category={r.category}/><div><strong>{speciesLabel(r.species)} · {r.label}{r.ordinal?' · #'+r.ordinal:' × '+r.quantity}</strong><small>{r.hearts!==undefined?`盤點約 ${r.hearts.toFixed(2)} 紅心 · ${r.heartSlots??'？'} 心槽 · `:''}{r.favorite==='nonFavorite'?'盤點非最愛':'最愛狀態待核對'}{position}</small>{!!r.keeperOrdinals?.length&&<small>同款保留者 {r.keeperOrdinals.map(n=>'#'+n).join('、')} · 盤點 {r.held} 隻</small>}<small>{r.reason}</small></div><span className={'strategy-status '+(r.tier==='check'?'':'conditional')}>{r.tier==='protected'?'保留':r.tier==='conditional'?'第二順位':'待核對'}</span></div>
 }
+// Shared recommendation list: the entries are evidence for review, not
+// checklist action IDs. They must never be counted in a batch sync.
+export function ReleaseReviewList({s,standalone=false}:{s:DailyStrategy;standalone?:boolean}){
+ const low=s.review.filter(r=>r.tier==='check'),conditional=s.review.filter(r=>r.tier==='conditional');
+ return <section className={'release-review-list'+(standalone?' is-standalone':'')} aria-label="放生覆核候選">
+  {standalone&&<><h4>今日放生推薦</h4><div className="strategy-counts"><span>可勾選同步 {s.safePending} 隻（今日行動清單）</span><span>待覆核 {s.reviewCount+(s.conditionalCount??0)} 隻</span></div></>}
+  {!!low.length&&<div className="release-review-tier"><h4>第一順位・低心數覆核 <span>{s.reviewCount} 隻</span></h4>{low.map(r=><ReviewRow key={r.id} r={r}/>)}</div>}
+  {!!conditional.length&&<div className="release-review-tier"><h4>第二順位・四心槽重複款 <span>{s.conditionalCount} 隻</span></h4><p className="strategy-note">僅限同色同飾品已重複、尚未開始金心的候選。</p>{conditional.map(r=><ReviewRow key={r.id} r={r}/>)}</div>}
+  {standalone&&!low.length&&!conditional.length&&<p className="v2-empty">{s.afterHatchNeed?'目前無新增的個體覆核候選。':'目前不用額外整理。'}</p>}
+  {!!s.protectedReview?.length&&<details className="daily-completed"><summary>已排除的四心槽重複個體（{s.protectedCount} 隻）</summary>{s.protectedReview.map(r=><ReviewRow key={r.id} r={r}/>)}</details>}
+  {s.shortfall>0&&<p className="v2-warning">即使所有候選均覆核通過並放生，孵化後仍差 {s.shortfall} 格。勿強行放生。</p>}
+  {!!(low.length+conditional.length)&&<p className="strategy-note">盤點編號及位置不是遊戲固定識別碼；{s.review[0]?.observedAt?'個體盤點 '+dateTime(s.review[0].observedAt)+'。':''}請確認同款保留者、非最愛及實際友好度。若圖鑑缺款或有金心請保留。此區不能直接勾選同步；遊戲實際放生後再登記。</p>}
+ </section>;
+}
 export function DailyStrategyPanel({plan,account,s}:{plan:DailyPlan;account:AccountId;s:DailyStrategy}){
  const names={main:'主帳號',c1:'C1',c2:'C2'} as const;
  return <section className="panel daily-strategy" aria-label="每日整理策略">
-  <div className="management-heading"><div><h3>{plan.date.slice(5).replace('-','/')} 每日整理策略</h3><p>依最新同步庫存、同款飾品與保留量計算；同時安排活動及普通飾品培養。</p></div><span className="strategy-fresh">版本 {plan.revision} · {names[account]}</span></div>
+  <div className="management-heading"><div><h3>{plan.date.slice(5).replace('-','/')} 每日整理策略</h3><p>依最新同步庫存安排活動及普通飾品培養。放生候選統一在上方「推薦放生」。</p></div><span className="strategy-fresh">版本 {plan.revision} · {names[account]}</span></div>
   <div className="strategy-metrics"><div><span>目前剩餘</span><strong>{s.free}<small> 格</small></strong></div><div><span>立即須整理</span><strong>{s.nowNeed}<small> 隻</small></strong></div><div><span>孵化後維持 {s.reserve} 格</span><strong>{s.afterHatchNeed}<small> 隻</small></strong><small>含已種植 {s.planted} 株</small></div></div>
   <div className="strategy-summary">{s.nowNeed>0?<strong>先整理，再安排新花苗；已種植的活動苗優先。</strong>:<strong>已達目前容量目標；依孵化後需求規劃。</strong>}<p>下次換日 {dateTime(plan.nextRefreshAt)}（台灣時間）。每次同步亦會更新，不需等到換日。</p></div>
   <div className="strategy-columns">
-   <article className="strategy-section"><h4>容量不足・個體放生覆核</h4><div className="strategy-counts"><span>可同步清單 {s.safePending}</span><span>低心數待覆核 {s.reviewCount}</span><span>四心槽重複待覆核 {s.conditionalCount??0}</span></div>
-    <ExpandList rows={s.review} empty={s.afterHatchNeed?'目前無符合收藏與心數條件的新候選。':'目前不用額外整理。'} render={r=><ReviewRow key={r.id} r={r}/>}/>
-    {s.shortfall>0&&<p className="v2-warning">本頁候選即使全部核對通過，孵化後仍差 {s.shortfall} 格。勿強行放生。</p>}
-    {!!s.protectedReview?.length&&<details className="daily-completed"><summary>查看已排除的四心槽重複個體（{s.protectedCount} 隻）</summary>{s.protectedReview.map(r=><ReviewRow key={r.id} r={r}/>)}</details>}
-    <p className="strategy-note">盤點編號與位置來自歷史快照，不等於遊戲固定識別碼；{s.review[0]?.observedAt?'個體盤點 '+dateTime(s.review[0].observedAt)+'。':''}須現場比對實際同款、友好度及非最愛。當期活動、金心、最愛及唯一款保留；四紅心無金心的重複款僅列第二順位，實際核對後才決定。候選不是已核准放生，也不可直接勾選同步。</p>
-   </article>
    <article className="strategy-section"><h4>當期活動戰力培養 <span>{(s.eventGrowth??[]).filter(r=>r.stage!=='verify').length} 隻待培養</span></h4><ExpandList rows={(s.eventGrowth??[]).filter(r=>r.stage!=='verify')} empty="暫無已辨識的待培養活動個體。" render={r=><div key={r.id} className="strategy-row"><Icon species={r.species} category={r.category}/><div><strong>{speciesLabel(r.species)} · {r.label}</strong><small>{r.origin}{r.ordinal?' #'+r.ordinal:''}{r.hearts!==null?' · 約 '+r.hearts.toFixed(2)+' 紅心':''}</small></div><span className="strategy-status">{r.stage==='red'?'先升紅心':r.stage==='new'?'新孵化':'進階金心'}</span></div>}/>
     {!!s.eventGrowth?.some(r=>r.stage==='verify')&&<details className="daily-completed"><summary>金心或心數待確認（{s.eventGrowth.filter(r=>r.stage==='verify').length} 隻）</summary>{s.eventGrowth.filter(r=>r.stage==='verify').map(r=><div key={r.id} className="strategy-row"><Icon species={r.species} category={r.category}/><div><strong>{speciesLabel(r.species)} · {r.label}</strong><small>{r.origin}{r.ordinal?' #'+r.ordinal:''} · 確認是否已滿金心</small></div><span className="strategy-status conditional">待核對</span></div>)}</details>}
     <p className="strategy-note">當期活動優先；已滿金心不再投入花蜜。心數為盤點估算，請以遊戲現況為準。</p>
