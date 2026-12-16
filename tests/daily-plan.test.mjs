@@ -197,3 +197,66 @@ test('current-event hatch rejects unsupported ice ball ornament and incorrect kn
  const h=send(d,p.events,'ball-good',{...hatch,color:0},now);
  assert.equal(h.events.at(-1).eventSeries,'ballOrnament');assert.equal(h.events.at(-1).currentEvent,true);
 });
+
+import {projectSmartAccount} from '../src/smart-management.mjs';
+import {eventGroupCount} from '../server/release-policy.mjs';
+function reviewFixture(){
+ const d=fixture(),s=d.snapshots.at(-1),a=s.smartManagement.accounts.main,c=s.fullCensus.accounts.main;
+ d.managementPolicy={mode:'element-event-collection',freeTarget:10,elementMinimum:40,eventReviewThrough:'2026-12-31'};
+ a.reviewedReleaseOnly=true;
+ const member=(id,species,category,series,classification,hearts,heartSlots,goldProgress=false,favorite=false)=>({id,ordinal:+id.slice(1),species,category,series,classification,hearts,heartSlots,goldProgress,favorite,display:series,decision:'hold',reason:'fixture verified',difficulty:'C',assessment:null});
+ const bare=(id)=>({...member(id,'winged','restaurant',null,'bare',1,1),decision:'review',assessment:{status:'alreadyHeld',missing:[],held:['chefHat'],uncertain:[]}});
+ a.roster.push(member('p10','ice','restaurant','chefHat','ordinary',4,4,true,true),member('p11','ice','restaurant','chefHat','ordinary',1,1),member('p12','ice','restaurant','chefHat','ordinary',3.99,4),
+ member('p20','purple','anniversary','fourthAnniversaryFlowerBox','event',4,4,true),member('p21','purple','anniversary','fourthAnniversaryFlowerBox','event',3.98,4),
+ member('p22','purple','holiday','handbell','event',1,1),member('p23','purple','holiday','handbell','event',2,2),
+ member('p31','winged','restaurant','chefHat','ordinary',4,4,true),bare('p30'),bare('p32'));
+ a.candidates.push(row('p32','winged',{keeperOrdinals:[31]}));
+ c.families.push({category:'restaurant',series:'chefHat',species:'ice',ordinary:3,rare:0,familyOnly:0,count:3},{category:'restaurant',series:'chefHat',species:'winged',ordinary:1,rare:0,familyOnly:0,count:1});
+ c.eventVariants=[{category:'anniversary',series:'fourthAnniversaryFlowerBox',species:'purple',count:2},{category:'holiday',series:'handbell',species:'purple',count:2}];
+ return d;
+}
+const reviewAction=(p,r,account='main')=>({...complete(p,r,account),reviewConfirmed:true});
+const batch=(actions)=>({account:'main',kind:'batch',confirmed:true,actions});
+test('mixed safe and reviewed batch releases exact ordinary, expired event and bare identities, retains keepers, and restores the entire batch',()=>{
+ const d=reviewFixture(),p=plan(d,[]),a=p.accounts.main;
+ assert.deepEqual(a.release.filter(r=>r.status==='pending').map(r=>r.id),['release:p32']);
+ assert.deepEqual(a.strategy.review.map(r=>r.id).sort(),['bare:p30','ordinary:p11','ordinary:p12','past:p21'].sort());
+ const actions=[...a.release.filter(r=>r.status==='pending').map(r=>complete(p,r)),...a.strategy.review.map(r=>reviewAction(p,r))];
+ const got=send(d,[],'review-mixed',batch(actions));
+ assert.equal(got.state.current.accounts.main.total,294);
+ assert.equal(got.state.current.accounts.c1.total,299);
+ assert.equal(got.state.current.accounts.main.counts[7],17);
+ assert.equal(got.state.current.accounts.main.counts[3],39);
+ assert.equal(got.state.current.accounts.main.counts[5],38);
+ assert.equal(got.state.dailyPlan.accounts.main.reviewDone.length,4);
+ assert.equal(got.state.dailyPlan.accounts.main.strategy.review.length,0);
+ assert.deepEqual(got.events.map(e=>e.releaseDetail.candidateId).sort(),['p11','p12','p21','p30','p32'].sort());
+ assert.ok(got.events.every(e=>e.batchId===got.events[0].id&&e.batchSize===5));
+ const base=d.snapshots.at(-1),census=base.fullCensus.accounts.main;
+ const projected=projectSmartAccount(base.smartManagement.accounts.main,census.families,got.state.seedDetails.main,got.state.smartChanges.main,got.state.current.accounts.main);
+ assert.equal(projected.families.find(f=>f.species==='ice'&&f.series==='chefHat').ordinary,1);
+ assert.ok(projected.account.roster.some(r=>r.id==='p10'));
+ assert.equal(eventGroupCount(census,got.state.smartChanges.main,3,'anniversary','fourthAnniversaryFlowerBox'),1);
+ assert.equal(eventGroupCount(census,got.state.smartChanges.main,3,'holiday','handbell'),2);
+ assert.throws(()=>send(d,got.events,'review-repeat',batch(actions)),e=>e.status===409);
+ const retry=send(d,got.events,'review-mixed',batch(actions));
+ assert.equal(retry.events.length,5);
+ const undo=send(d,got.events,'review-undo',{account:'main',kind:'undoBatch',confirmed:true,targetId:got.events.at(-1).id});
+ assert.equal(undo.state.current.accounts.main.total,299);
+ assert.equal(undo.state.dailyPlan.accounts.main.reviewDone.length,0);
+ assert.equal(undo.state.dailyPlan.accounts.main.strategy.review.length,4);
+});
+test('review batch requires explicit verification and rejects invalid, protected, duplicate, forged or stale selections atomically',()=>{
+ const d=reviewFixture(),p=plan(d,[]),a=p.accounts.main,rows=a.strategy.review.map(r=>reviewAction(p,r));
+ assert.throws(()=>send(d,[],'review-unconfirmed',batch([rows[0],{...rows[1],reviewConfirmed:false}])),e=>e.status===400);
+ assert.throws(()=>send(d,[],'review-protected',batch([rows[0],{...rows[1],recommendationId:'ordinary:p10'}])),e=>e.status===409);
+ assert.throws(()=>send(d,[],'review-current-event',batch([{...rows[0],recommendationId:'past:p22'}])),e=>e.status===409);
+ assert.throws(()=>send(d,[],'review-duplicate',batch([rows[0],rows[0]])),e=>e.status===400);
+ assert.throws(()=>send(d,[],'review-cross-account',batch([rows[0],{...rows[1],account:'c1'}])),e=>e.status===400);
+ assert.throws(()=>send(d,[],'review-forged',{account:'main',kind:'inventoryRelease',color:7,quantity:1,confirmed:true,releaseDetail:{kind:'ordinary',candidateId:'p11',category:'restaurant',series:'chefHat'}}),e=>e.status===409);
+ const events=[];
+ assert.equal(events.length,0);
+ const got=send(d,events,'review-one',batch([rows[0]]));
+ assert.throws(()=>transact(d,got.events,{requestId:'review-stale-fixture',revision:0,baseKey:got.state.baseKey,action:batch(rows)},t('10:00')),e=>e.status===409);
+ assert.equal(got.events.length,1);
+});
