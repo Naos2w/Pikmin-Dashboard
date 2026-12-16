@@ -13,7 +13,7 @@ const key=v=>[v.category,v.series,v.species].join('|');
 export function collectionReleasePolicy(data,date){
  const p=data.managementPolicy;
  if(p?.mode!=='element-event-collection'||!Number.isInteger(p.freeTarget)||p.freeTarget<0||p.freeTarget>30||p.elementMinimum!==40)return null;
- return {freeTarget:p.freeTarget,elementMinimum:p.elementMinimum,allowPastEvents:typeof p.eventReviewThrough==='string'&&date<='2026-12-31'&&date<=p.eventReviewThrough};
+ return {freeTarget:p.freeTarget,elementMinimum:p.elementMinimum,minimums:Array.isArray(data.targets)&&data.targets.length===8&&data.targets.every(x=>Number.isInteger(x)&&x>=0)?data.targets:undefined,allowPastEvents:typeof p.eventReviewThrough==='string'&&date<='2026-12-31'&&date<=p.eventReviewThrough};
 }
 export function eventGroupCount(census,changes,color,category,series){
  const species=colors[color],v=census?.eventVariants?.find(v=>v.species===species&&v.category===category&&v.series===series);
@@ -32,7 +32,7 @@ export function eventGroupCount(census,changes,color,category,series){
 const pastAllowed=(v,p)=>p.allowPastEvents&&pastCategories.has(v.category)&&pastEvents.has(v.series)&&!winter.has(v.series);
 export function releaseOptions({projection,census,changes,counts,policy}){
  const a=projection.account,uncertain=new Set(a.uncertainSpecies??[]);
- const budgets=Object.fromEntries(colors.map((s,i)=>[s,Math.max(0,counts[i]-(element.has(s)?policy.elementMinimum:0))]));
+ const budgets=Object.fromEntries(colors.map((s,i)=>[s,Math.max(0,counts[i]-Math.max(policy.minimums?.[i]??0,element.has(s)?policy.elementMinimum:0))]));
  const eligible=a.candidates.filter(c=>c.tier==='primary'&&budgets[c.species]>0&&!uncertain.has(c.species)&&!candidateBlock(a,c)&&(
    c.basis==='bare_covered'?difficulty(c.category)!=='S'&&collectionAssessment(projection.families,c.category,c.species).status==='alreadyHeld':pastAllowed(c,policy)&&eventGroupCount(census,changes,colors.indexOf(c.species),c.category,c.series)>1
  ));
