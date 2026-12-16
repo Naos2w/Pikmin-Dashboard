@@ -1,5 +1,6 @@
 import React,{useState} from 'react';
 import {ManagementOverview,ActivityOverview} from './management-overview';
+import {DailyStrategyPanel} from './daily-strategy';
 import {CATEGORIES} from './decor-catalog.mjs';
 import {SPECIES_LABEL,type Species} from './ordinary-audit-model';
 import {DecorIcon,SpeciesIcon} from './visual-icons';
@@ -97,7 +98,8 @@ function DailyChecklist({plan,account,editable,lastUndo,latestOperation,pendingA
 export function TodayWorkspace({a,projection,stale,editable,total,capacity,items,plan,account,latestOperation,lastUndo,pendingAction,onComplete,onUndo,onCollection,onRecord}:{a:SmartAccount;projection:SmartProjection|null;stale:boolean;editable:boolean;total:number;capacity:number;items:SeedItem[];plan?:DailyPlan|null;account:AccountId;latestOperation?:RecordEntry;lastUndo?:string|null;pendingAction:RecordAction|null;onComplete:(action:RecordAction)=>Promise<boolean>;onUndo:(id:string)=>void;onCollection:(mode:CollectionMode,filter?:string)=>void;onRecord:(prefill?:RecordPrefill)=>void}){
  return <><div className="v2-page-title"><div><h2>皮克敏管理</h2><p>配置、放生、取得、活動、同步。</p></div><button className="v2-primary" disabled={!editable} onClick={()=>onRecord()}>同步資料</button></div>
  {!!a.uncertainSpecies?.length&&<p className="notice">{a.uncertainSpecies.map(speciesName).join('、')} 飾品待核對；其他顏色繼續分析。</p>}
- {plan&&<ManagementOverview plan={plan} account={account} capacity={capacity}/>}
+ {!stale&&plan?.accounts[account].strategy&&<DailyStrategyPanel plan={plan} account={account} s={plan.accounts[account].strategy!}/>}
+ {plan&&<ManagementOverview plan={plan} account={account} capacity={capacity}/> }
  {stale?<section className="panel v2-stale"><h3>資料需要核對</h3><p>庫存仍可查看；暫停未核實的推薦。</p><button className="refresh" onClick={()=>onCollection('roster')}>查看收藏</button></section>:plan?<DailyChecklist key={account+'|'+plan.date} plan={plan} account={account} editable={editable} lastUndo={lastUndo} latestOperation={latestOperation} pendingAction={pendingAction} onComplete={onComplete} onUndo={onUndo} onCollection={onCollection} onRecord={onRecord}/>:<p className="notice">每日建議尚未取得，請更新資料。</p>}
  {plan&&<ActivityOverview plan={plan} account={account}/>}
  <section className="panel management-sync" aria-label="同步資料"><div className="management-heading"><div><h3>5. 同步資料</h3><p>選擇帳號後，只登記已在遊戲完成的操作。</p></div></div><QuickRecordActions editable={editable} onRecord={onRecord}/><p>取得選系列與數量；種植勾花苗；孵化勾花苗並選顏色。每批按一次同步。每天 23:00 重算建議，手機遊戲不會自動上傳。</p></section>

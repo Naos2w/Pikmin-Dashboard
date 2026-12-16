@@ -211,3 +211,32 @@
 @media(max-width:760px){.v2-capacity{margin-bottom:14px}.daily-check-heading{margin-top:8px}.daily-check-heading h3{font-size:16px}.daily-check-heading p{font-size:11px}.daily-check-progress{font-size:11px;padding:6px 8px}.daily-check-progress strong{font-size:19px}.daily-check-row{grid-template-columns:44px 31px minmax(0,1fr) auto;gap:7px;min-height:72px}.daily-check-icon{width:31px;height:31px}.daily-check-icon>.species-icon{width:24px;height:24px}.daily-check-copy strong{font-size:13px}.daily-check-copy small{font-size:11px}.daily-undo{padding:7px;gap:4px}.daily-undo svg{width:15px;height:15px}}
 @media(max-width:380px){.daily-check-row{grid-template-columns:44px 29px minmax(0,1fr);gap:6px}.daily-check-icon{width:29px;height:29px}.daily-check-row>.daily-undo,.daily-check-row>.daily-rare{grid-column:3;justify-self:start}.daily-check-row>.daily-undo{margin-top:-3px}}
 @media(prefers-reduced-motion:reduce){.v2-spinner,.v2-sync.syncing i{animation:none}.daily-progress-track i,.daily-check-row{transition:none}}
+
+/* The strategy is advisory only; existing checklist remains the sync surface. */
+.daily-strategy{padding:20px;margin-bottom:18px;min-width:0}
+.strategy-fresh{font-size:11px;color:var(--muted);white-space:nowrap}
+.strategy-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}
+.strategy-metrics>div{padding:12px;border-radius:12px;background:var(--surface-soft);min-width:0}
+.strategy-metrics span,.strategy-metrics small{display:block;color:var(--muted);font-size:11px;line-height:1.5}
+.strategy-metrics strong{display:block;font-size:27px;font-weight:730;letter-spacing:-.5px;line-height:1.25;margin:3px 0}
+.strategy-metrics strong small{display:inline;font-size:12px;font-weight:500}
+.strategy-summary{background:var(--accent-soft);border-radius:12px;padding:12px 14px;margin:12px 0;color:var(--accent);font-size:13px;line-height:1.6}
+.strategy-summary p{color:var(--muted);font-size:12px;margin:4px 0 0}
+.strategy-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:16px;align-items:start}
+.strategy-section{padding:12px;border:1px solid var(--line);border-radius:13px;min-width:0}
+.strategy-section:first-child{grid-column:1/-1}
+.strategy-section h4{font-size:14px;font-weight:700;margin:0 0 7px}
+.strategy-section h4 span{font-weight:500;font-size:12px;color:var(--muted)}
+.strategy-counts{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:7px}
+.strategy-counts span,.strategy-status{border-radius:8px;background:var(--surface-soft);padding:4px 7px;font-size:11px;color:var(--secondary);line-height:1.4}
+.strategy-status{flex:none;max-width:90px;text-align:center}
+.strategy-status.conditional{background:var(--warning-bg);color:var(--warning)}
+.strategy-row{display:flex;align-items:center;gap:9px;padding:9px 0;border-bottom:1px solid var(--line-subtle);min-width:0}
+.strategy-row>div{flex:1;min-width:0}
+.strategy-row strong{font-size:13px;display:block;line-height:1.5;overflow-wrap:anywhere}
+.strategy-row small{display:block;font-size:11px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
+.strategy-icon{position:relative;width:32px;height:32px;flex:none;display:grid;place-items:center;background:var(--surface-soft);border-radius:9px}
+.strategy-icon>.species-icon,.strategy-icon>.decor-icon{width:26px;height:26px}
+.strategy-icon>.decor-icon:last-child{position:absolute;right:-3px;bottom:-2px;background:var(--surface);border-radius:5px;width:15px;height:15px}
+.strategy-note{font-size:11px;line-height:1.6;color:var(--muted);margin:10px 0 0}
+@media(max-width:650px){.daily-strategy{padding:14px}.strategy-columns{grid-template-columns:minmax(0,1fr)}.strategy-metrics{gap:6px}.strategy-metrics>div{padding:9px}.strategy-metrics strong{font-size:22px}.strategy-fresh{white-space:normal;text-align:right}.strategy-section{padding:10px}}

@@ -1,6 +1,7 @@
 import {buildAcquisitionPlan,buildReplacementBatch,candidateBlock,projectSmartAccount} from '../src/smart-management.mjs';
 import {collectionReleasePolicy,releaseOptions,allocateReleaseRows} from './release-policy.mjs';
 import {summarizeAccount} from '../src/management-summary.mjs';
+import {buildDailyStrategy} from './daily-strategy.mjs';
 
 const accounts=['main','c1','c2'];
 const species=['red','yellow','blue','purple','white','winged','rock','ice'];
@@ -75,7 +76,7 @@ export function buildDailyPlan({data,atCutoff,current,events,window,anchor,now})
    const done=group?groupDone.get(row.id):releaseDone.get(row.candidate.id);
    if(done)return finish(row,done);
    if(remaining<=0)return {...row,status:'deferred',reason:'目前已有足夠空間，不必再整理'};
-   if(budgets&&budgets[species]<=0)return {...row,status:'deferred',reason:'保留元素蘑菇戰力隊伍'};
+   if(budgets&&budgets[species]<=0)return {...row,status:'deferred',reason:'保留該種類最低數量及戰力隊伍'};
    if(group){
     const n=liveGroups.get(row.group.id)??0;
     if(n<=0)return {...row,status:'verify',reason:'重複數量或收藏身分已變動，請重新核對'};
@@ -122,7 +123,8 @@ export function buildDailyPlan({data,atCutoff,current,events,window,anchor,now})
    seedSlots--;
    return row;
   });
-  result.accounts[id]={available:true,release,acquire,releaseNeeded:live.required,releaseShortfall:policy?Math.max(0,remaining):Math.max(0,live.required-live.eligible.length),seedFree:live.acquisition.free,freeSlots:live.free,management:live.management};
+  const strategy=policy&&Array.isArray(data.targets)&&data.targets.length===8&&data.targets.every(x=>Number.isInteger(x)&&x>=0)?buildDailyStrategy({projection:live.p,counts:current.current.accounts[id].counts,targets:data.targets,capacity:data.capacity,reserve:policy.freeTarget,release,items:current.seedDetails[id]}):undefined;
+  result.accounts[id]={available:true,release,acquire,strategy,releaseNeeded:live.required,releaseShortfall:policy?Math.max(0,remaining):Math.max(0,live.required-live.eligible.length),seedFree:live.acquisition.free,freeSlots:live.free,management:live.management};
  }
  return result;
 }
