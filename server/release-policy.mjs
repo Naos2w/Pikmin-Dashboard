@@ -29,7 +29,7 @@ export function eventGroupCount(census,changes,color,category,series){
  }
  return n>=0?n:null;
 }
-const pastAllowed=(v,p)=>p.allowPastEvents&&pastCategories.has(v.category)&&pastEvents.has(v.series)&&!winter.has(v.series);
+export const pastAllowed=(v,p)=>p?.allowPastEvents&&pastCategories.has(v.category)&&pastEvents.has(v.series)&&!winter.has(v.series);
 export function releaseOptions({projection,census,changes,counts,policy}){
  const a=projection.account,uncertain=new Set(a.uncertainSpecies??[]);
  const budgets=Object.fromEntries(colors.map((s,i)=>[s,Math.max(0,counts[i]-Math.max(policy.minimums?.[i]??0,element.has(s)?policy.elementMinimum:0))]));

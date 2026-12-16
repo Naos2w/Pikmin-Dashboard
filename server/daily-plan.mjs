@@ -123,7 +123,7 @@ export function buildDailyPlan({data,atCutoff,current,events,window,anchor,now})
    seedSlots--;
    return row;
   });
-  const strategy=policy&&Array.isArray(data.targets)&&data.targets.length===8&&data.targets.every(x=>Number.isInteger(x)&&x>=0)?buildDailyStrategy({projection:live.p,counts:current.current.accounts[id].counts,targets:data.targets,capacity:data.capacity,reserve:policy.freeTarget,release,items:current.seedDetails[id],now}):undefined;
+  const strategy=policy&&Array.isArray(data.targets)&&data.targets.length===8&&data.targets.every(x=>Number.isInteger(x)&&x>=0)?buildDailyStrategy({projection:live.p,counts:current.current.accounts[id].counts,targets:data.targets,capacity:data.capacity,reserve:policy.freeTarget,release,items:current.seedDetails[id],census:base.fullCensus.accounts[id],changes:current.smartChanges[id],policy,now}):undefined;
   result.accounts[id]={available:true,release,acquire,strategy,releaseNeeded:live.required,releaseShortfall:policy?Math.max(0,remaining):Math.max(0,live.required-live.eligible.length),seedFree:live.acquisition.free,freeSlots:live.free,management:live.management};
  }
  return result;
