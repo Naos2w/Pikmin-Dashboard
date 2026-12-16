@@ -224,7 +224,7 @@
 .strategy-summary p{color:var(--muted);font-size:12px;margin:4px 0 0}
 .strategy-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:16px;align-items:start}
 .strategy-section{padding:12px;border:1px solid var(--line);border-radius:13px;min-width:0}
-.strategy-section:first-child{grid-column:1/-1}
+
 .strategy-section h4{font-size:14px;font-weight:700;margin:0 0 7px}
 .strategy-section h4 span{font-weight:500;font-size:12px;color:var(--muted)}
 .strategy-counts{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:7px}
@@ -240,3 +240,12 @@
 .strategy-icon>.decor-icon:last-child{position:absolute;right:-3px;bottom:-2px;background:var(--surface);border-radius:5px;width:15px;height:15px}
 .strategy-note{font-size:11px;line-height:1.6;color:var(--muted);margin:10px 0 0}
 @media(max-width:650px){.daily-strategy{padding:14px}.strategy-columns{grid-template-columns:minmax(0,1fr)}.strategy-metrics{gap:6px}.strategy-metrics>div{padding:9px}.strategy-metrics strong{font-size:22px}.strategy-fresh{white-space:normal;text-align:right}.strategy-section{padding:10px}}
+
+/* Advisory rows belong inside the release recommendation card, without sync controls. */
+.release-review-list{min-width:0}
+.release-review-list.is-standalone{padding:12px;border:1px solid var(--line);border-radius:12px;margin:12px 0}
+.release-review-list>h4,.release-review-tier h4,.release-review-heading{font-size:13px;font-weight:700;margin:0 0 6px}
+.release-review-tier h4 span{font-weight:500;color:var(--muted);font-size:12px}
+.release-review-tier{padding:10px 0 4px;border-top:1px solid var(--line-subtle)}
+.release-review-tier>.strategy-note{margin:0 0 5px}
+.release-review-list .v2-warning{margin:10px 0 0}
