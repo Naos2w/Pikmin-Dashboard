@@ -12,7 +12,7 @@ export type SeedDetailInput={category:string;series?:string|null;note?:string;kn
 export type DecorResult={status:'unknown'|'unadorned'}|{status:'decorated';category:string;series:string};
 export type SeedItem={id:string;seedType:SeedType;color:number|null;stage:'stored'|'planted'|'hatched';detail:SeedDetailInput;recordedAt:string;plantedAt?:string;hatchedColor?:number;hatchedAt?:string;currentEvent?:boolean;eventSeries?:string;result?:DecorResult;identityUncertain?:boolean};
 export type SingleRecordAction=
- | {account:AccountId;kind:'completeRecommendation';planDate:string;recommendationId:string;confirmed:true}
+ | {account:AccountId;kind:'completeRecommendation';planDate:string;recommendationId:string;confirmed:true;reviewConfirmed?:true}
  | {account:AccountId;kind:'release';candidate:number;marked:boolean}
  | {account:AccountId;kind:'ordinaryRelease';auditId:string;candidateId:string;confirmed:true}
  | {account:AccountId;kind:'inventoryRelease';color:number;quantity:number;releaseDetail:ReleaseDetail;confirmed:true}

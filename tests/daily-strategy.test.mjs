@@ -89,19 +89,23 @@ test('ordinary transition training only includes exact ordinary keepers, never d
  assert.ok(s.ordinaryTraining.every(r=>!s.review.some(q=>q.ordinal===r.ordinal)));
 });
 
-test('release recommendation placement and advisory-only sync boundary (source contract)',()=>{
+test('review release selection is live-only, combines with safe selections, and uses explicit confirmation (source contract)',()=>{
  const workspace=readFileSync(new URL('../src/workspace-v2.tsx',import.meta.url),'utf8');
  const panels=readFileSync(new URL('../src/daily-strategy.tsx',import.meta.url),'utf8');
  const inventory=readFileSync(new URL('../src/smart-inventory.tsx',import.meta.url),'utf8');
  const card=workspace.slice(workspace.indexOf('<TaskCard icon="release"'),workspace.indexOf('<TaskCard icon="acquire"'));
- assert.match(card,/<ReleaseReviewList s=\{strategy\}\/>/);
+ assert.match(card,/<ReleaseReviewList s=\{strategy\} selection=/);
  assert.match(card,/count=\{countPending\(p.release\)\+reviewTotal\}/);
  assert.match(card,/!showRows\(p.release\).length&&!reviewTotal/);
- assert.match(workspace,/queuedRelease=selectedRows\(p.release\)/);
+ assert.match(workspace,/queuedRelease=\[\.\.\.selectedRows\(p.release\),\.\.\.queuedReview\]/);
+ assert.match(workspace,/reviewConfirmed:true as const/);
+ assert.match(card,/submitBar\(queuedRelease,'同步已放生','隻'\)/);
  const review=panels.slice(panels.indexOf('export function ReleaseReviewList'),panels.indexOf('export function DailyStrategyPanel'));
  assert.match(review,/第一順位/);
  assert.match(review,/第二順位/);
- assert.doesNotMatch(review,/<input|<button|onChange=|onClick=/);
+ assert.match(panels,/selectable=!!selection&&r.tier!=='protected'/);
+ assert.match(panels,/已實際放生並核對/);
+ assert.match(review,/protectedReview.map\(r=><ReviewRow key=\{r.id\} r=\{r\}\/>\)/);
  assert.doesNotMatch(panels.slice(panels.indexOf('export function DailyStrategyPanel')),/<ReviewRow/);
  assert.match(inventory,/mode==='release'&&!stale&&dailyStrategy&&<ReleaseReviewList/);
 });

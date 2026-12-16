@@ -307,3 +307,14 @@
 .collection-slot.is-unknown small{color:var(--warning)}
 @media(max-width:950px){.v3-color-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.strategy-columns{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.collection-category-grid,.daily-check-grid,.strategy-columns{grid-template-columns:minmax(0,1fr)}.daily-check-grid>.v2-task:first-child{grid-row:auto}.collection-grid-panel{padding:13px}.collection-controls{gap:7px}.collection-grid-heading h2{font-size:17px}.collection-grid-heading>strong{font-size:23px}.v2-mobile-nav .v2-nav button{padding:6px 4px;gap:4px;white-space:nowrap}.v3-color-card{padding:8px}.v3-color-value strong{font-size:22px}.v3-color-label .species-icon{width:22px;height:22px}.v3-color-value span{margin-left:0}}
+
+/* Explicit selection on reviewed release candidates, only on the live action card. */
+.review-choice{grid-template-columns:auto minmax(0,1fr) auto}
+.review-choice:has(.review-check){display:grid;grid-template-columns:28px auto minmax(0,1fr) auto}
+.review-check{display:flex;align-items:center;justify-content:center;align-self:stretch;cursor:pointer;min-width:26px}
+.review-check input{width:20px;height:20px;accent-color:var(--accent);cursor:pointer}
+.review-choice.is-selected{background:var(--accent-soft);border-radius:8px}
+.review-choice.is-syncing{opacity:.7}
+.review-check-guide{font-size:12px;line-height:1.5;color:var(--secondary);margin:6px 0 12px}
+.release-batch-caption{display:flex;justify-content:space-between;align-items:center;margin:14px 0 0;font-size:13px}
+@media(max-width:440px){.review-choice:has(.review-check){grid-template-columns:26px auto minmax(0,1fr)}.review-choice:has(.review-check)>.strategy-status{grid-column:3;justify-self:start}}

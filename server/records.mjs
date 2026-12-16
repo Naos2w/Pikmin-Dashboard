@@ -62,7 +62,7 @@ function normalizeAction(x,a,marks){
     ...(x.kind==='hatch'?{source:x.source,currentEvent:x.currentEvent}:{}),
     summary:x.kind==='collect'?'取得 · '+name+'花苗':x.kind==='plant'?'種植 · '+name+'花苗':'孵化 · '+colors[x.color]+(x.currentEvent?'（當期活動）':'')+' · '+name+'花苗'};
 }
-function normalizeInventoryRelease(x,state){
+function normalizeInventoryRelease(x,state,review){
   const a=state.current.accounts[x.account];
   assert(x.confirmed===true,'請確認已在遊戲完成放生。',400);
   assert(Number.isInteger(x.color)&&x.color>=0&&x.color<8&&Number.isInteger(x.quantity)&&x.quantity>0&&x.quantity<=a.counts[x.color],'放生種類或數量不符目前庫存。',409);
@@ -71,7 +71,23 @@ function normalizeInventoryRelease(x,state){
   let detail={kind:requested.kind};
   const base=state.current.smartManagement?.accounts?.[x.account],families=state.current.fullCensus?.accounts?.[x.account]?.families;
   const projection=base&&families?projectSmartAccount(base,families,state.seedDetails[x.account],state.smartChanges[x.account],a):null;
-  if(requested.candidateId!==undefined){
+  if(review){
+    // This branch is reachable only from a server-resolved current strategy
+    // recommendation, never from a client-supplied arbitrary candidate ID.
+    const r=projection?.account.roster.find(v=>v.id===review.releaseDetail.candidateId);
+    const cls={ordinary:'ordinary',event:'event',unadorned:'bare'}[requested.kind];
+    assert(projection&&!projection.collectionStale&&x.quantity===1&&r&&r.species===species[x.color]&&r.category===requested.category&&(r.series??null)===(requested.series??null)&&r.classification===cls&&r.favorite!==true&&r.goldProgress===false&&!r.reason?.includes('可能已放生')&&!projection.account.uncertainSpecies?.includes(r.species),'覆核個體已變動或不符保留規則，請重新整理。',409);
+    if(requested.kind==='ordinary'){
+      const f=projection.families.find(v=>v.species===r.species&&v.category===r.category&&v.series===r.series);
+      assert(f&&f.ordinary>1,'同款普通飾品已不足兩隻，必須保留。',409);
+    }else if(requested.kind==='event'){
+      const n=eventGroupCount(state.current.fullCensus.accounts[x.account],state.smartChanges[x.account],x.color,r.category,r.series);
+      assert(n!==null&&n>1,'活動同款不足或需要重新核對。',409);
+    }else{
+      assert(requested.kind==='unadorned'&&r.assessment?.status==='alreadyHeld','此個體可能補足未取得的飾品，請保留。',409);
+    }
+    detail={kind:requested.kind,candidateId:r.id,category:r.category,series:r.series??null};
+  }else if(requested.candidateId!==undefined){
     assert(projection&&!projection.collectionStale&&x.quantity===1,'歷史候選已失效，請改用實際顏色登記。',409);
     const c=projection.account.candidates.find(v=>v.id===requested.candidateId);
     assert(c&&!candidateBlock(projection.account,c)&&c.species===species[x.color]&&requested.kind===(c.basis==='bare_covered'?'unadorned':'event'),'候選不符或已登記，請重新核對。',409);
@@ -86,7 +102,7 @@ function normalizeInventoryRelease(x,state){
     assert(projection&&!projection.collectionStale&&!projection.account.uncertainSpecies?.includes(species[x.color])&&n!==null&&n>x.quantity,'活動同款剩餘數量不足或未核對，請保留至少一隻。',409);
     detail={kind:'event',category:requested.category,series:requested.series};
   }
-  return {account:x.account,kind:'inventoryRelease',color:x.color,quantity:x.quantity,releaseDetail:detail,summary:'已放生 · '+colors[x.color]+' '+x.quantity+' 隻'+(detail.candidateId?' · #'+detail.candidateId.slice(1):(detail.kind==='ordinary'||detail.kind==='event'&&detail.series)?' · '+detail.category+' / '+detail.series:detail.kind==='unadorned'?' · 未穿戴':detail.kind==='event'?' · 活動飾品':' · 款式待核對')};
+  return {account:x.account,kind:'inventoryRelease',color:x.color,quantity:x.quantity,releaseDetail:detail,summary:'已放生 · '+colors[x.color]+' '+x.quantity+' 隻'+(review?' · '+review.label+' · #'+review.ordinal:detail.candidateId?' · #'+detail.candidateId.slice(1):(detail.kind==='ordinary'||detail.kind==='event'&&detail.series)?' · '+detail.category+' / '+detail.series:detail.kind==='unadorned'?' · 未穿戴':detail.kind==='event'?' · 活動飾品':' · 款式待核對')};
 }
 function apply(a,marks,op,d){
   validateAccount(a,d);
@@ -187,16 +203,23 @@ function resolveRecommendation(x,state){
   const plan=state.dailyPlan;
   assert(plan&&x.planDate===plan.date,'每日清單已更新，請重新整理後確認。',409);
   const a=plan.accounts[x.account],row=[...(a?.release??[]),...(a?.acquire??[])].find(r=>r.id===x.recommendationId);
-  assert(a?.available&&row?.status==='pending','此建議已完成、已暫停或需要核對。',409);
+  assert(a?.available,'此帳號目前需要重新核對。',409);
+  if(!row){
+    const review=a.strategy?.review.find(r=>r.id===x.recommendationId&&(r.tier==='check'||r.tier==='conditional'));
+    assert(review?.releaseDetail,'此建議已完成、已暫停或需要核對。',409);
+    assert(x.reviewConfirmed===true,'請確認已在遊戲核對同一個體、非最愛、無金心，且實際完成放生。',400);
+    return {action:{account:x.account,kind:'inventoryRelease',color:species.indexOf(review.species),quantity:1,confirmed:true,releaseDetail:review.releaseDetail},review};
+  }
+  assert(row.status==='pending','此建議已完成、已暫停或需要核對。',409);
   if(row.kind==='release'){
     const c=row.candidate;
-    return {account:x.account,kind:'inventoryRelease',color:species.indexOf(c.species),quantity:1,confirmed:true,releaseDetail:{kind:c.basis==='bare_covered'?'unadorned':'event',candidateId:c.id}};
+    return {action:{account:x.account,kind:'inventoryRelease',color:species.indexOf(c.species),quantity:1,confirmed:true,releaseDetail:{kind:c.basis==='bare_covered'?'unadorned':'event',candidateId:c.id}}};
   }
   if(row.kind==='releaseGroup'){
     const g=row.group;
-    return {account:x.account,kind:'inventoryRelease',color:species.indexOf(g.species),quantity:1,confirmed:true,releaseDetail:{kind:g.kind,category:g.category,series:g.series}};
+    return {action:{account:x.account,kind:'inventoryRelease',color:species.indexOf(g.species),quantity:1,confirmed:true,releaseDetail:{kind:g.kind,category:g.category,series:g.series}}};
   }
-  return {account:x.account,kind:'collect',seedType:'normal',color:species.indexOf(row.target.species),seedDetail:{category:row.target.category}};
+  return {action:{account:x.account,kind:'collect',seedType:'normal',color:species.indexOf(row.target.species),seedDetail:{category:row.target.category}}};
 }
 function transactInternal(d,events,body,now,stateInput,acquisitionState){
   const state=stateInput??project(d,events,now);
@@ -206,7 +229,8 @@ function transactInternal(d,events,body,now,stateInput,acquisitionState){
   assert(body.baseKey===state.baseKey&&body.revision===state.revision,'資料已被其他裝置或新盤點更新，請確認最新數量再操作。',409);
   const requested=body.action;assert(requested&&accountIds.includes(requested.account),'帳號無效。');
   if(requested.kind==='batch'||requested.kind==='undoBatch')return transactBatch(d,events,body,now,state);
-  let x=requested.kind==='completeRecommendation'?resolveRecommendation(requested,acquisitionState??state):requested;
+  const resolved=requested.kind==='completeRecommendation'?resolveRecommendation(requested,acquisitionState??state):{action:requested};
+  let x=resolved.action;
   if(x.kind==='hatch'&&x.eventSeries!==undefined){
     const series=activitySeries(x.eventSeries),item=state.seedDetails[x.account]?.find(p=>p.id===x.seedId);
     assert(series&&series.colors.includes(x.color)&&item?.detail.category==='event','活動飾品或顏色不符，請確認實際孵化結果。',400);
@@ -216,14 +240,14 @@ function transactInternal(d,events,body,now,stateInput,acquisitionState){
   }
   const a=state.current.accounts[x.account];validateAccount(a,d);
   if(x.kind==='release'&&d.lastAttempt?.ordinaryVariantCensus)fail('新版逐款盤點已存在，舊候選索引僅供查閱。',409);
-  const op=x.kind==='inventoryRelease'?normalizeInventoryRelease(x,state):x.kind==='ordinaryRelease'?normalizeOrdinaryRelease(x,state):normalizeSeedAction(x,['seedIdentify','seedDecorated'].includes(x.kind)?null:normalizeAction(x,a,state.marks[x.account]),state);
+  const op=x.kind==='inventoryRelease'?normalizeInventoryRelease(x,state,resolved.review):x.kind==='ordinaryRelease'?normalizeOrdinaryRelease(x,state):normalizeSeedAction(x,['seedIdentify','seedDecorated'].includes(x.kind)?null:normalizeAction(x,a,state.marks[x.account]),state);
   if(op.kind==='undo'){
     assert(state.latestUndo[op.account]===op.targetId,'只能復原該帳號最近一筆未復原操作。',409);
   }else if(op.kind==='release'&&state.marks[op.account].includes(op.candidate)===op.marked){
     return {events,state};
   }
   if(x.kind==='hatch'&&x.eventSeries!==undefined)op.eventSeries=x.eventSeries;
-  const recommendation=requested.kind==='completeRecommendation'?{date:requested.planDate,id:requested.recommendationId}:undefined;
+  const recommendation=requested.kind==='completeRecommendation'?{date:requested.planDate,id:requested.recommendationId,...(resolved.review?{review:true,label:resolved.review.label,ordinal:resolved.review.ordinal}:{})}:undefined;
   const next=[...events,{...op,id:body.requestId,baseKey:state.baseKey,at:now,...(recommendation?{recommendation}:{})}];
   const projected=project(d,next,now); // Validate replay and all capacity/underflow constraints before committing.
   return {events:next,state:projected};
@@ -246,7 +270,14 @@ function transactBatch(d,events,body,now,state){
     const allowed=new Set(['collect','plant','hatch','completeRecommendation','inventoryRelease']);
     assert(x.actions.every(a=>a&&a.account===x.account&&allowed.has(a.kind)&&a.kind===x.actions[0].kind),'批次必須是同帳號、同類操作。',400);
     actions=x.actions;
-    if(actions[0].kind==='completeRecommendation')assert(new Set(actions.map(a=>a.recommendationId)).size===actions.length,'批次不能重複勾選同一建議。',400);
+    if(actions[0].kind==='completeRecommendation'){
+      assert(new Set(actions.map(a=>a.recommendationId)).size===actions.length,'批次不能重複勾選同一建議。',400);
+      // Every selection must have existed in the revision the user viewed.
+      // Later iterations re-validate live recommendation/keeper evidence;
+      // no newly appearing candidate can be injected into the batch.
+      const initial=actions.map(a=>resolveRecommendation(a,state).action);
+      assert(initial.every(a=>a.kind===initial[0].kind),'批次不可混合放生與取得。',400);
+    }
     if(['plant','hatch'].includes(actions[0].kind))assert(actions.every(a=>typeof a.seedId==='string')&&new Set(actions.map(a=>a.seedId)).size===actions.length,'請選擇不同的已辨識花苗。',400);
   }
   assert(actions.length>0&&actions.length<=30,'批次無有效操作。',409);

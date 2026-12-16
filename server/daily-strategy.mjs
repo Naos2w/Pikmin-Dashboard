@@ -18,7 +18,7 @@ const priority=v=>rank.indexOf(v.difficulty);
 export function buildDailyStrategy({projection,counts,targets,capacity,reserve,release,items=[],census,changes=[],policy,now=new Date()}){
  const a=projection.account,free=Math.max(0,capacity-counts.reduce((n,x)=>n+x,0)),planted=a.planted;
  const nowNeed=Math.max(0,reserve-free),afterHatchNeed=Math.max(0,reserve+planted-free);
- const limits=Object.fromEntries(colors.map((c,i)=>[c,Math.max(0,counts[i]-targets[i])]));
+ const limits=Object.fromEntries(colors.map((c,i)=>[c,Math.max(0,counts[i]-Math.max(targets[i],element.has(c)?policy?.elementMinimum??40:0))]));
  const guarded=new Set(a.uncertainSpecies??[]),unknown=new Set(a.unresolvedGroups??[]);
  for(const c of guarded)limits[c]=0;
  const pending=release.filter(r=>r.status==='pending'),pendingIds=new Set(),pendingGroups=new Map();
@@ -39,11 +39,12 @@ export function buildDailyStrategy({projection,counts,targets,capacity,reserve,r
  const keeperOrder=(x,y)=>Number(y.goldProgress===true)-Number(x.goldProgress===true)||Number(y.favorite===true)-Number(x.favorite===true)||(y.heartSlots??0)-(x.heartSlots??0)||(y.hearts??0)-(x.hearts??0)||x.ordinal-y.ordinal;
  const add=(list,r,meta,budget,counted,tier=counted?'check':'protected')=>{
   if((budget[r.species]??0)<=0||(counted&&remaining<=0))return false;
-  list.push({id:meta.prefix+':'+r.id,species:r.species,category:r.category,label:meta.label,held:meta.held,quantity:1,tier,...evidence(r),keeperOrdinals:meta.keeperOrdinals??[],reason:meta.reason});
+  list.push({id:meta.prefix+':'+r.id,species:r.species,category:r.category,label:meta.label,held:meta.held,quantity:1,tier,releaseDetail:{candidateId:r.id,kind:meta.prefix==='bare'?'unadorned':meta.prefix==='past'?'event':'ordinary',category:r.category,series:r.series??null},...evidence(r),keeperOrdinals:meta.keeperOrdinals??[],reason:meta.reason});
   budget[r.species]--;if(counted)remaining--;return true;
  };
  // A four-slot reading can include a partial fourth red heart. The user
- // permits exact duplicates with no gold as second-tier review, not actions.
+ // permits exact duplicates with no gold for second-tier review. A completed
+ // release may only be recorded after explicit in-game verification.
  // A visual row is never proof of current identity/favourite.
  const bare=a.roster.filter(r=>r.classification==='bare'&&r.assessment?.status==='alreadyHeld'&&difficulty(r.category)!=='S'&&currentRecord(r)).sort(compare);
  const bareMeta=r=>({prefix:'bare',label:name(r)+'（無飾品）',held:1,keeperOrdinals:[],reason:'盤點來源同色普通款已齊；現場確認圖鑑、非最愛、心數及同一個體。若圖鑑有疑義先保留。'});
@@ -73,8 +74,8 @@ export function buildDailyStrategy({projection,counts,targets,capacity,reserve,r
  const groupMeta=g=>({prefix:g.past?'past':'ordinary',label:g.v.name,held:g.f.ordinary,keeperOrdinals:[g.keeper.ordinal],reason:(g.past?'已過期且同色同活動飾品重複；':'已辨識同色同普通款；')+'確認實際非最愛、無金心，並保留指定同款個體。'});
  for(const g of pool.filter(g=>low(g.r)))add(review,g.r,groupMeta(g),limits,true);
  for(const r of bare.filter(low))add(review,r,bareMeta(r),limits,true);
- // Second-tier candidates are advisory only. Never count them as safe pending
- // or create a release action; no promotion of four-slot bare individuals.
+ // Second-tier candidates require explicit live verification before recording.
+ // Never count them as automatically safe; no promotion of four-slot bare individuals.
  for(const g of pool.filter(g=>four(g.r)))add(review,g.r,{...groupMeta(g),reason:'第二順位：四心槽、盤點未見金心；須現場確認實際心數。'+groupMeta(g).reason},limits,true,'conditional');
  // Remaining candidates beyond the capacity target are intentionally omitted.
 

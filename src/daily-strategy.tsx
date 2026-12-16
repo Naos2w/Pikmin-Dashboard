@@ -10,22 +10,25 @@ function Icon({species,category}:{species:string;category:string}){return <span 
 function ExpandList<T extends {id:string}>({rows,render,empty}:{rows:T[];render:(r:T)=>React.ReactNode;empty:string}){
  return rows.length?<>{rows.slice(0,5).map(render)}{rows.length>5&&<details className="daily-completed"><summary>查看其餘 {rows.length-5} 項</summary>{rows.slice(5).map(render)}</details>}</>:<p className="v2-empty">{empty}</p>
 }
-function ReviewRow({r}:{r:StrategyReview}){
+type ReviewSelection={selected:(id:string)=>boolean;pending:(id:string)=>boolean;editable:boolean;onToggle:(id:string)=>void};
+function ReviewRow({r,selection}:{r:StrategyReview;selection?:ReviewSelection}){
+ const selectable=!!selection&&r.tier!=='protected',checked=selectable&&!!selection?.selected(r.id),pending=selectable&&!!selection?.pending(r.id);
  const position=r.section&&r.row&&r.col?` · ${r.section==='squad'?'小隊':r.section==='standby'?'待命區':'清單'} 第 ${r.row} 列 / ${r.col} 格` : '';
- return <div className="strategy-row" key={r.id}><Icon species={r.species} category={r.category}/><div><strong>{speciesLabel(r.species)} · {r.label}{r.ordinal?' · #'+r.ordinal:' × '+r.quantity}</strong><small>{r.hearts!==undefined?`盤點約 ${r.hearts.toFixed(2)} 紅心 · ${r.heartSlots??'？'} 心槽 · `:''}{r.favorite==='nonFavorite'?'盤點非最愛':'最愛狀態待核對'}{position}</small>{!!r.keeperOrdinals?.length&&<small>同款保留者 {r.keeperOrdinals.map(n=>'#'+n).join('、')} · 盤點 {r.held} 隻</small>}<details className="release-row-evidence"><summary>核對依據</summary><small>{r.reason}</small></details></div><span className={'strategy-status '+(r.tier==='check'?'':'conditional')}>{r.tier==='protected'?'保留':r.tier==='conditional'?'第二順位':'待核對'}</span></div>
+ return <div className={'strategy-row review-choice'+(checked?' is-selected':'')+(pending?' is-syncing':'')} key={r.id}>{selectable&&<label className="review-check"><input type="checkbox" checked={checked} disabled={!selection?.editable||pending} onChange={()=>selection?.onToggle(r.id)} aria-label={'已實際放生並核對 '+speciesLabel(r.species)+' '+r.label+' #'+r.ordinal}/></label>}<Icon species={r.species} category={r.category}/><div><strong>{speciesLabel(r.species)} · {r.label}{r.ordinal?' · #'+r.ordinal:' × '+r.quantity}</strong><small>{r.hearts!==undefined?`盤點約 ${r.hearts.toFixed(2)} 紅心 · ${r.heartSlots??'？'} 心槽 · `:''}{r.favorite==='nonFavorite'?'盤點非最愛':'最愛狀態待核對'}{position}</small>{!!r.keeperOrdinals?.length&&<small>同款保留者 {r.keeperOrdinals.map(n=>'#'+n).join('、')} · 盤點 {r.held} 隻</small>}<details className="release-row-evidence"><summary>核對依據</summary><small>{r.reason}</small></details></div><span className={'strategy-status '+(r.tier==='check'?'':'conditional')}>{pending?'同步中':checked?'已選取':r.tier==='protected'?'保留':r.tier==='conditional'?'第二順位':'待核對'}</span></div>
 }
-// Shared recommendation list: the entries are evidence for review, not
-// checklist action IDs. They must never be counted in a batch sync.
-export function ReleaseReviewList({s,standalone=false}:{s:DailyStrategy;standalone?:boolean}){
+// Only the current actionable homepage supplies selection; historical /
+// diagnostic lists remain read-only. Protected rows never have checkboxes.
+export function ReleaseReviewList({s,standalone=false,selection}:{s:DailyStrategy;standalone?:boolean;selection?:ReviewSelection}){
  const low=s.review.filter(r=>r.tier==='check'),conditional=s.review.filter(r=>r.tier==='conditional');
  return <section className={'release-review-list'+(standalone?' is-standalone':'')} aria-label="放生覆核候選">
   {standalone&&<><h4>今日放生推薦</h4><div className="strategy-counts"><span>可勾選同步 {s.safePending} 隻（今日行動清單）</span><span>待覆核 {s.reviewCount+(s.conditionalCount??0)} 隻</span></div></>}
-  {!!low.length&&<div className="release-review-tier"><h4>第一順位・低心數覆核 <span>{s.reviewCount} 隻</span></h4>{low.map(r=><ReviewRow key={r.id} r={r}/>)}</div>}
-  {!!conditional.length&&<div className="release-review-tier"><h4>第二順位・四心槽重複款 <span>{s.conditionalCount} 隻</span></h4><p className="strategy-note">僅限同色同飾品已重複、尚未開始金心的候選。</p>{conditional.map(r=><ReviewRow key={r.id} r={r}/>)}</div>}
+  {selection&&!!(low.length+conditional.length)&&<p className="review-check-guide">在遊戲核對非最愛、無金心與同款保留者，實際放生後勾選；下方一次同步。</p>}
+  {!!low.length&&<div className="release-review-tier"><h4>第一順位・低心數覆核 <span>{s.reviewCount} 隻</span></h4>{low.map(r=><ReviewRow key={r.id} r={r} selection={selection}/>)}</div>}
+  {!!conditional.length&&<div className="release-review-tier"><h4>第二順位・四心槽重複款 <span>{s.conditionalCount} 隻</span></h4><p className="strategy-note">僅限同色同飾品已重複、尚未開始金心的候選。</p>{conditional.map(r=><ReviewRow key={r.id} r={r} selection={selection}/>)}</div>}
   {standalone&&!low.length&&!conditional.length&&<p className="v2-empty">{s.afterHatchNeed?'目前無新增的個體覆核候選。':'目前不用額外整理。'}</p>}
   {!!s.protectedReview?.length&&<details className="daily-completed"><summary>已排除的四心槽重複個體（{s.protectedCount} 隻）</summary>{s.protectedReview.map(r=><ReviewRow key={r.id} r={r}/>)}</details>}
   {s.shortfall>0&&<p className="v2-warning">即使所有候選均覆核通過並放生，孵化後仍差 {s.shortfall} 格。勿強行放生。</p>}
-  {!!(low.length+conditional.length)&&<p className="strategy-note">盤點編號及位置不是遊戲固定識別碼；{s.review[0]?.observedAt?'個體盤點 '+dateTime(s.review[0].observedAt)+'。':''}請確認同款保留者、非最愛及實際友好度。若圖鑑缺款或有金心請保留。此區不能直接勾選同步；遊戲實際放生後再登記。</p>}
+  {!!(low.length+conditional.length)&&<p className="strategy-note">盤點編號及位置不是遊戲固定識別碼；{s.review[0]?.observedAt?'個體盤點 '+dateTime(s.review[0].observedAt)+'。':''}請確認同款保留者、非最愛及實際友好度。若圖鑑缺款或有金心請保留。{selection?'只有已核對同一個體且已在遊戲放生的項目才勾選；確認同款保留者仍在、非最愛、無金心。':'請回到帳號管理的推薦放生勾選已完成的操作。'}</p>}
  </section>;
 }
 export function PlantRecommendation({s}:{s:DailyStrategy}){
