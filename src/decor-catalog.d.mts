@@ -9,3 +9,7 @@ export const CATALOG_UNCERTAINTY:string;
 export function speciesIndex(s:string):number;
 export function isCatalogCategory(s:unknown):boolean;
 export function isCatalogVariant(category:string,series:string,color?:number|null):boolean;
+
+export type CollectionCardSlot={species:CatalogSpecies;state:'held'|'missing'|'unknown';count:number|null};
+export type CollectionCard={id:string;name:string;series:{id:string;name:string;slots:CollectionCardSlot[]}[]};
+export function collectionCards(families:import('./full-census').FamilyRow[],options?:{uncertainSpecies?:string[];unresolvedGroups?:string[];unreliable?:boolean}):CollectionCard[];
