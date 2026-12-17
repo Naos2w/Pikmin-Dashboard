@@ -25,7 +25,7 @@ export type SingleRecordAction=
 export type RecordAction=SingleRecordAction|{account:AccountId;kind:'batch';confirmed:true;actions:SingleRecordAction[]}|{account:AccountId;kind:'undoBatch';confirmed:true;targetId:string};
 export type RecordEntry={id:string;account:AccountId;kind:string;at:string;summary:string;archived:boolean;undone:boolean;batchId?:string;batchSize?:number;batchIndex?:number};
 export type SmartChange={id:string;kind:string;color?:number;seedId?:string;decorResult?:DecorResult;currentEvent?:boolean;hatchRecordId?:string;eventSeries?:string;quantity?:number;releaseDetail?:ReleaseDetail};
-export type SyncState<D,S>={baseKey:string;revision:number;data:D;current:S;marks:Record<AccountId,number[]>;latestUndo:Record<AccountId,string|null>;history:RecordEntry[];activeIds:string[];ordinaryRelease?:unknown;seedDetails?:Record<AccountId,SeedItem[]>;smartChanges?:Record<AccountId,SmartChange[]>;dailyPlan?:DailyPlan|null};
+export type SyncState<D,S>={baseKey:string;revision:number;data:D;current:S;marks:Record<AccountId,number[]>;latestUndo:Record<AccountId,string|null>;history:RecordEntry[];activeIds:string[];ordinaryRelease?:unknown;seedDetails?:Record<AccountId,SeedItem[]>;smartChanges?:Record<AccountId,SmartChange[]>;dailyPlan?:DailyPlan|null;strategySnapshot?:{source:'saved'|'computed';generatedAt:string}};
 export type ManualSeedling={stored:number[];planted:number[];gold:number;large:number;plantedGold?:number;plantedLarge?:number};
 export const COLOR_LABELS=['紅色','黃色','藍色','紫色','白色','羽翅','岩石','冰凍'];
 const ACCOUNT_LABELS={main:'主帳號',c1:'C1',c2:'C2'};
@@ -119,3 +119,4 @@ export function ManualForm({account,seeds,total,capacity,seedCapacity,disabled,o
 export function RecordHistory({entries}:{entries:RecordEntry[]}){
  return entries.length?<div className="record-history">{entries.map(e=><div className="record-row" key={e.id}><div><strong>{ACCOUNT_LABELS[e.account]} · {e.summary}</strong><p>{recordTime(e.at)}{e.archived?' · 舊快照紀錄（不再套用）':''}{e.undone?' · 已復原':''}</p></div></div>)}</div>:<p className="footnote">尚無手動操作紀錄。</p>;
 }
+

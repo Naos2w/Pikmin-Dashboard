@@ -53,7 +53,10 @@ function finish(row,event){
 export function buildDailyPlan({data,atCutoff,current,events,window,anchor,now}){
  const base=data.snapshots.at(-1);
  if(base?.smartManagement?.schema!=='smart-inventory-v1'||base.fullCensus?.schema!=='full-decor-dashboard-v1')return null;
- const active=new Set(current.activeIds),policy=collectionReleasePolicy(data,new Date(new Date(now).getTime()+8*hours).toISOString().slice(0,10));
+ // The 23:00 plan is for the next Taiwan calendar day. Keep policy/event
+ // dates stable across midnight; the ledger anchor still uses real time.
+ now=new Date(window.date+'T00:00:00+08:00');
+ const active=new Set(current.activeIds),policy=collectionReleasePolicy(data,window.date);
  const result={schema:'daily-plan-v1',date:window.date,cutoffAt:window.cutoffAt,anchorAt:new Date(anchor).toISOString(),nextRefreshAt:window.nextRefreshAt,baseKey:current.baseKey,revision:current.revision,...(policy?{policy:{mode:'element-event-collection',freeTarget:policy.freeTarget,elementMinimum:policy.elementMinimum}}:{}),accounts:{}};
  for(const id of accounts){
   const start=facts(base,atCutoff,id,data.capacity,data.seedCapacity,policy,now,data.eventTarget),live=facts(base,current,id,data.capacity,data.seedCapacity,policy,now,data.eventTarget);
@@ -129,3 +132,4 @@ export function buildDailyPlan({data,atCutoff,current,events,window,anchor,now})
  }
  return result;
 }
+

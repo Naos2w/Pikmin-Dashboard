@@ -51,6 +51,7 @@ function App(){
  const [sync,setSync]=useState<SyncState<Data,Snapshot>|null>(null),[online,setOnline]=useState(false),[busy,setBusy]=useState(false),[feedback,setFeedback]=useState(''),[syncError,setSyncError]=useState('');
  const syncRef=useRef<SyncState<Data,Snapshot>|null>(null), busyRef=useRef(false),seq=useRef(0);
  const [pendingAction,setPendingAction]=useState<RecordAction|null>(null);
+ const [planExpired,setPlanExpired]=useState(false);
  const [feedbackKind,setFeedbackKind]=useState<'success'|'error'>('success');
  const settingsRef=useRef<HTMLDetailsElement>(null);
  const [collectionEntry,setCollectionEntry]=useState<{mode:CollectionMode;filter:string;serial:number}>({mode:'roster',filter:'grow',serial:0});
@@ -60,11 +61,11 @@ function App(){
  function openRecord(prefill?:RecordPrefill){setRecordEntry(x=>({prefill,serial:x.serial+1}));navigate(prefill?.kind==='inventoryRelease'?'smart':'plan');}
  function accept(s:SyncState<Data,Snapshot>){if(s.data.schemaVersion!==1||!s.current||!s.marks)throw new Error('同步資料格式不符');syncRef.current=s;setSync(s);setData(s.data);setOnline(true);setSyncError('');setError('');}
  async function submit(action:RecordAction){
-  if(busyRef.current||!online||!syncRef.current||date!=='latest')return false;
+  if(busyRef.current||!online||!syncRef.current||date!=='latest'||planExpired)return false;
   busyRef.current=true;setBusy(true);setPendingAction(action);setFeedback('');++seq.current;
   try{const state=syncRef.current;const res=await apiFetch('./api/action',{method:'POST',headers:{'Content-Type':'application/json','X-Pikmin-Action':'1'},body:JSON.stringify({requestId:crypto.randomUUID(),baseKey:state.baseKey,revision:state.revision,action})});const payload=await res.json();if(!res.ok)throw new Error(payload.error||'HTTP '+res.status);accept(payload);if(action.kind!=='batch'&&action.kind!=='undoBatch')setRecordEntry(v=>({serial:v.serial+1}));setFeedbackKind('success');setFeedback(action.kind==='undoBatch'?'已復原整批網站紀錄。':action.kind==='undo'?'已復原網站紀錄，庫存及建議已重新計算。':action.kind==='batch'?'已一次同步 '+action.actions.length+' 筆操作，庫存與建議已更新。':'已儲存並同步至所有裝置，今日建議已重新計算。');return true;}
   catch(e){setFeedbackKind('error');setFeedback('未能確認操作：'+String(e)+'。請核對最新紀錄，不要重複登記。');setOnline(false);return false;}
-  finally{busyRef.current=false;setBusy(false);setPendingAction(null);void load();}
+  finally{busyRef.current=false;setBusy(false);setPendingAction(null);}
  }
  async function load(resetDate=false){
   if(busyRef.current)return;const ticket=++seq.current;
@@ -75,7 +76,10 @@ function App(){
   try{const r=await fetch('./data/snapshots.json',{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const d:Data=await r.json();if(d.schemaVersion!==1||!Array.isArray(d.snapshots)||!d.snapshots.length||d.targets.length!==8)throw new Error('資料格式不符');if(ticket===seq.current){setData(d);setError('');if(resetDate)setDate('latest');}}
   catch(e){if(ticket===seq.current)setError(String(e));}
  }
- useEffect(()=>{void load();const timer=setInterval(()=>{if(document.visibilityState==='visible')void load();},cloudBuild?30000:5000);const visible=()=>{if(document.visibilityState==='visible')void load()};document.addEventListener('visibilitychange',visible);return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',visible)}},[]);
+ // Open or explicitly refresh once. Successful actions already return authoritative
+ // state; no cloud polling or redundant GET after a write.
+ useEffect(()=>{void load();if(cloudBuild)return;const timer=setInterval(()=>{if(document.visibilityState==='visible')void load();},5000);return()=>clearInterval(timer)},[]);
+ useEffect(()=>{const due=Date.parse(sync?.dailyPlan?.nextRefreshAt??'');if(!Number.isFinite(due)){setPlanExpired(false);return;}const expire=()=>setPlanExpired(Date.now()>=due);expire();const timer=setTimeout(expire,Math.max(0,due-Date.now()));return()=>clearTimeout(timer)},[sync?.dailyPlan?.nextRefreshAt]);
  if(!data)return <main className="shell"><header><div className="brand"><span className="sprout">✳</span><div><h1>Pikmin Dashboard</h1><p>私人皮克敏管理</p></div></div><ThemeControl/></header><div className="panel">{error?'無法載入紀錄：'+error:'正在讀取紀錄…'} {error&&<button onClick={()=>void load(true)}>重新整理</button>}</div></main>;
  const latest=data.snapshots.at(-1)!;const base=date==='latest'?latest:(data.snapshots.find(s=>(s.at||s.date)===date)||latest);const old=date!=='latest';
  const live=!old&&sync?sync.current:base;const snap=!old&&sync?{...live,accounts:Object.fromEntries(ACCOUNTS.map(x=>[x.id,projectDecor(live.accounts[x.id],sync.marks[x.id])])) as Record<ID,Account>}:live;const a=snap.accounts[account];const decor=classify(a);const prev=data.snapshots[data.snapshots.indexOf(base)-1];
@@ -88,7 +92,7 @@ function App(){
  const smartStale=old||!online||!projection||projection.collectionStale;
  const smartKey=account+'|'+date+'|'+(!old&&sync?.smartChanges?.[account]?sync.smartChanges[account].map(x=>x.id).join(','):'baseline');
  const audit=!census&&!old?readAudit(data.lastAttempt,sync?.revision??null,latest.at||latest.date,sync?.ordinaryRelease):null;
- const editable=!old&&online&&!!sync&&!busy;const marked=!old&&sync?sync.marks[account]:[];const candidateCount=a.releaseCandidates?.length??0;
+ const editable=!old&&online&&!!sync&&!busy&&!planExpired;const marked=!old&&sync?sync.marks[account]:[];const candidateCount=a.releaseCandidates?.length??0;
  const lastUndo=!old&&sync?sync.latestUndo[account]:null;
  const latestOperation=lastUndo?sync?.history.find(e=>e.account===account&&e.id===lastUndo&&!e.archived&&!e.undone):undefined;
  const undo=()=>{if(lastUndo)void submit({account,kind:'undo',targetId:lastUndo});};
@@ -110,8 +114,10 @@ function App(){
  <button className="refresh" onClick={()=>openCollection('batch')}>進階替換試算 →</button><button className="refresh" onClick={()=>navigate('overview')}>歷史庫存總覽 →</button><button className="refresh" onClick={()=>navigate('release')}>歷史個體核對 →</button><button className="refresh" onClick={()=>navigate('scan')}>盤點管理（診斷工具） →</button>
  <p className="footnote">最近完整盤點：{formatTime(latest.at||latest.date)}<br/>{formatTime(data.lastAttempt.at)} · {data.lastAttempt.detail}</p></div></details></header>
  <div className="v2-workspace"><aside className="v2-sidebar"><p className="v2-side-label">管理</p>{nav('桌面主要功能')}<p className="v2-side-note">簡單管理收藏。<br/>所有紀錄以遊戲實際結果為準。</p></aside>
- <div className="v2-main"><div className="v2-accountbar">{accountSwitch}<span className={'v2-sync '+(busy?'syncing':online?'':'offline')} role="status"><i/>{old?'歷史快照':busy?'正在同步…':online?'雲端已同步':'紀錄服務離線'}{!old&&sync&&!busy?' · '+(sync.smartChanges?.[account]?.length??sync.activeIds.length)+' 筆操作':''}</span></div>
+ <div className="v2-main"><div className="v2-accountbar">{accountSwitch}<span className={'v2-sync '+(busy?'syncing':online?'':'offline')} role="status"><i/>{old?'歷史快照':busy?'正在同步…':online?(planExpired?'策略已到期':'雲端已同步'):'紀錄服務離線'}{!old&&sync&&!busy?' · '+(sync.smartChanges?.[account]?.length??sync.activeIds.length)+' 筆操作':''}</span><button type="button" className="refresh" disabled={busy} onClick={()=>void load(true)}>↻ 更新資料</button></div>
  {(tab!=='smart'||old||!online||!sync?.dailyPlan?.accounts[account]?.management)&&<CapacitySummary total={a.total} capacity={data.capacity} stored={seedStored} seedCapacity={data.seedCapacity} planted={seedPlanted} ready={smart?.accounts[account].ready}/>}
+ {!old&&planExpired&&<div className="notice">每日策略已切換，請按「更新資料」取得最新推薦後再登記。</div>}
+ {!old&&sync?.strategySnapshot&&tab==='smart'&&!planExpired&&<p className="footnote">{sync.strategySnapshot.source==='saved'?'每日策略快照':'依最新資料即時計算'} · {new Date(sync.strategySnapshot.generatedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})}</p>}
  {error&&<div className="notice">更新失敗：{error}。目前保留上次讀取的資料。</div>}
  {!online&&<p className="notice">{syncError||'紀錄服務暫時離線，僅可查看資料。'}</p>}
  {feedback&&<div className={feedbackKind==='success'?'v2-feedback is-success':'notice'} role={feedbackKind==='success'?'status':'alert'}><span>{feedbackKind==='success'&&<WorkspaceIcon name="check"/>}{feedback}</span><button className="v2-dismiss" aria-label="關閉提示" onClick={()=>setFeedback('')}><WorkspaceIcon name="close"/></button></div>}
@@ -175,3 +181,4 @@ function App(){
  </main>
 }
 createRoot(document.getElementById('root')!).render(<ThemeProvider>{cloudBuild?<CloudGate><App/></CloudGate>:<App/>}</ThemeProvider>);
+
