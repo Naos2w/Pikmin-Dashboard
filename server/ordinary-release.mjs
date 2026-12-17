@@ -80,6 +80,7 @@ export function ordinaryReleaseState(d,events,current,baseKey){
  }
  const afterIds=new Set(after.map(e=>e.id));
  for(const e of after){
+  if(e.kind==='decorBatch'||e.kind==='undo'&&byEvent.get(e.targetId)?.kind==='decorBatch')continue;
   if(e.baseKey!==baseKey){stale=true;continue;}
   if(e.kind==='collect'||e.kind==='plant'||e.kind==='seedIdentify')continue;
   if(e.kind==='undo'){

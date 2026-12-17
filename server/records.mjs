@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
+import {collectionProjection,collectionCatalog,normalizeDecorBatch} from './decor-collection.mjs';
 import {ordinaryReleaseState,normalizeOrdinaryRelease} from './ordinary-release.mjs';
 import {projectSmartAccount,candidateBlock} from '../src/smart-management.mjs';
 import {dailyWindow,dailyAnchor,buildDailyPlan} from './daily-plan.mjs';
@@ -131,6 +132,7 @@ function apply(a,marks,op,d){
       // The old snapshot's decor breakdown no longer describes this independently audited variant.
       delete a.decorCounts;delete a.decorSeries;delete a.heartsTotals;delete a.eventEstimate;break;
     }
+    case 'decorBatch':
     case 'seedIdentify':
     case 'seedDecorated': break; // Metadata-only: never creates or consumes additional seedlings.
     case 'collect': seedChange(a,op.seedType,op.color,false,1);break;
@@ -156,7 +158,7 @@ function carriedEvents(d,base,events){
   assert(prev&&c&&c.fromBaseKey===baseKey(prev)&&Array.isArray(c.eventIds)&&new Set(c.eventIds).size===c.eventIds.length,'跨盤點紀錄來源不一致。',409);
   const before=events.filter(e=>e.baseKey===c.fromBaseKey);
   const undone=new Set(before.filter(e=>e.kind==='undo').map(e=>e.targetId));
-  const later=before.filter(e=>e.kind!=='undo'&&!undone.has(e.id)&&Date.parse(e.at)>Date.parse(base.at||base.date));
+  const later=before.filter(e=>e.kind!=='decorBatch'&&e.kind!=='undo'&&!undone.has(e.id)&&Date.parse(e.at)>Date.parse(base.at||base.date));
   assert(later.length===c.eventIds.length&&later.every((e,i)=>e.id===c.eventIds[i]),'盤點後紀錄有差異，必須重新核對。',409);
   const chains=new Map();
   for(const e of later){
@@ -182,11 +184,15 @@ function projectCore(d,events,before=Infinity){
   for(const id of accountIds){const imported=smartSeedBaseline(base,id,d.seedCapacity);if(imported){current.accounts[id].seedling=imported.buckets;seedDetails[id]=imported.items;validateAccount(current.accounts[id],d);validateSeedDetails(current.accounts[id],seedDetails[id]);}}
   const carry=carriedEvents(d,base,events),carryIds=new Set(carry.map(e=>e.id));
   const relevant=events.filter(e=>(e.baseKey===key||carryIds.has(e.id))&&(before===Infinity||Date.parse(e.at)<before));
-  const undone=new Set(relevant.filter(e=>e.kind==='undo').map(e=>e.targetId));
+  const undone=new Set(events.filter(e=>e.kind==='undo'&&(before===Infinity||Date.parse(e.at)<before)).map(e=>e.targetId));
   const active=relevant.filter(e=>e.kind!=='undo'&&!undone.has(e.id));
   for(const e of active){assert(accountIds.includes(e.account),'操作紀錄帳號不符。',500);const a=current.accounts[e.account];applySeedDetails(a,seedDetails[e.account],e);apply(a,marks[e.account],e,d);validateSeedDetails(a,seedDetails[e.account]);}
   const publicData=d.scanManager?.lease?{...d,scanManager:{...d.scanManager,lease:Object.fromEntries(Object.entries(d.scanManager.lease).filter(([k])=>k!=='tokenHash'))}}:d;
-  return {baseKey:key,revision:events.length,data:publicData,current,marks,seedDetails,smartChanges:Object.fromEntries(accountIds.map(id=>[id,active.filter(e=>e.account===id).map(e=>({id:e.id,kind:e.kind,color:e.color,seedId:e.seedId,decorResult:e.decorResult,currentEvent:e.currentEvent,hatchRecordId:e.hatchRecordId,eventSeries:e.eventSeries,quantity:e.quantity,releaseDetail:e.releaseDetail}))])),activeIds:active.map(e=>e.id),ordinaryRelease:before===Infinity?ordinaryReleaseState(d,events,current,key):null,
+  const visibleEvents=events.filter(e=>before===Infinity||Date.parse(e.at)<before);
+  const visibleData={...d,snapshots:d.snapshots.filter(s=>before===Infinity||Date.parse(s.at||s.date)<=before)};
+  const allUndone=new Set(visibleEvents.filter(e=>e.kind==='undo').map(e=>e.targetId));
+  const latestDecorUndo=Object.fromEntries(accountIds.map(id=>[id,visibleEvents.findLast(e=>e.account===id&&e.kind==='decorBatch'&&!allUndone.has(e.id))?.id??null]));
+  return {latestDecorUndo,decorCatalog:collectionCatalog(visibleData).filter(v=>v.kind==='event'),decorCollection:collectionProjection(visibleData,visibleEvents),baseKey:key,revision:events.length,data:publicData,current,marks,seedDetails,smartChanges:Object.fromEntries(accountIds.map(id=>[id,active.filter(e=>e.account===id).map(e=>({id:e.id,kind:e.kind,color:e.color,seedId:e.seedId,decorResult:e.decorResult,currentEvent:e.currentEvent,hatchRecordId:e.hatchRecordId,eventSeries:e.eventSeries,quantity:e.quantity,releaseDetail:e.releaseDetail}))])),activeIds:active.map(e=>e.id),ordinaryRelease:before===Infinity?ordinaryReleaseState(d,events,current,key):null,
     latestUndo:Object.fromEntries(accountIds.map(id=>[id,active.findLast(e=>e.account===id)?.id??null])),
     history:events.slice(-300).reverse().map(e=>({...e,archived:e.baseKey!==key&&!carryIds.has(e.id),undone:undone.has(e.id)}))};
 }
@@ -242,9 +248,10 @@ function transactInternal(d,events,body,now,stateInput,acquisitionState){
   }
   const a=state.current.accounts[x.account];validateAccount(a,d);
   if(x.kind==='release'&&d.lastAttempt?.ordinaryVariantCensus)fail('新版逐款盤點已存在，舊候選索引僅供查閱。',409);
-  const op=x.kind==='inventoryRelease'?normalizeInventoryRelease(x,state,resolved.review):x.kind==='ordinaryRelease'?normalizeOrdinaryRelease(x,state):normalizeSeedAction(x,['seedIdentify','seedDecorated'].includes(x.kind)?null:normalizeAction(x,a,state.marks[x.account]),state);
+  const op=x.kind==='decorBatch'?normalizeDecorBatch(x,state):x.kind==='inventoryRelease'?normalizeInventoryRelease(x,state,resolved.review):x.kind==='ordinaryRelease'?normalizeOrdinaryRelease(x,state):normalizeSeedAction(x,['seedIdentify','seedDecorated'].includes(x.kind)?null:normalizeAction(x,a,state.marks[x.account]),state);
+  if(op.kind==='decorBatch'&&!op.keys.length)return {events,state};
   if(op.kind==='undo'){
-    assert(state.latestUndo[op.account]===op.targetId,'只能復原該帳號最近一筆未復原操作。',409);
+    assert(state.latestUndo[op.account]===op.targetId||state.latestDecorUndo[op.account]===op.targetId,'只能復原該帳號最近一筆未復原操作。',409);
   }else if(op.kind==='release'&&state.marks[op.account].includes(op.candidate)===op.marked){
     return {events,state};
   }

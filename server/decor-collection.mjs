@@ -1,0 +1,36 @@
+import {CATALOG} from '../src/decor-catalog.mjs';
+const ids=['main','c1','c2'];
+const species=['red','yellow','blue','purple','white','winged','rock','ice'];
+export const decorKey=v=>[v.category,v.series,v.species].join('|');
+const catalog=new Set(CATALOG.map(decorKey));
+export function collectionCatalog(data){
+ const variants=new Map(CATALOG.map(v=>[decorKey(v),v]));
+ for(const s of data.snapshots)for(const id of ids)for(const v of s.fullCensus?.accounts?.[id]?.eventVariants??[]){
+  if(v.count>0&&species.includes(v.species)&&typeof v.category==='string'&&typeof v.series==='string'&&!variants.has(decorKey(v)))variants.set(decorKey(v),{category:v.category,series:v.series,species:v.species,name:v.series,kind:'event'});
+ }
+ return [...variants.values()];
+}
+export function collectionProjection(data,events){
+ const catalog=new Set(collectionCatalog(data).map(decorKey));
+ const sets=Object.fromEntries(ids.map(id=>[id,new Set()]));
+ const add=(id,k)=>{if(sets[id]&&catalog.has(k))sets[id].add(k)};
+ for(const s of data.snapshots)for(const id of ids){
+  for(const v of s.fullCensus?.accounts?.[id]?.families??[])if(v.ordinary>0)add(id,decorKey(v));
+  for(const v of s.fullCensus?.accounts?.[id]?.eventVariants??[])if(v.count>0)add(id,decorKey(v));
+ }
+ const undone=new Set(events.filter(e=>e.kind==='undo').map(e=>e.targetId));
+ for(const e of events){
+  if(undone.has(e.id))continue;
+  if(e.kind==='decorBatch')for(const k of e.keys)add(e.account,k);
+  if(e.kind==='hatch'&&e.decorResult?.status==='decorated')add(e.account,decorKey({...e.decorResult,species:species[e.color]}));
+  if(e.kind==='seedDecorated'&&e.decorResult?.status==='decorated')add(e.account,decorKey({...e.decorResult,species:species[e.color]}));
+ }
+ return Object.fromEntries(ids.map(id=>[id,[...sets[id]].sort()]));
+}
+export function normalizeDecorBatch(x,state){
+ const catalog=new Set([...CATALOG,...(state.decorCatalog??[])].map(decorKey));
+ if(!Array.isArray(x.keys)||!x.keys.length||x.keys.length>200||x.keys.some(k=>!catalog.has(k)))throw Object.assign(new Error('飾品選擇無效。'),{status:400});
+ const held=new Set(state.decorCollection[x.account]);
+ const keys=[...new Set(x.keys)].filter(k=>!held.has(k));
+ return {account:x.account,kind:'decorBatch',keys,summary:'批次補登飾品 · '+keys.length+' 款'};
+}

@@ -27,7 +27,7 @@ const releaseOrder=(a,b)=>(a.tier==='primary'?0:1)-(b.tier==='primary'?0:1)||(a.
 function facts(base,state,id,capacity,seedCapacity,policy,now,eventTarget){
  const original=base.smartManagement?.accounts?.[id],families=base.fullCensus?.accounts?.[id]?.families;
  if(!original||!families||!state.seedDetails?.[id]||!state.smartChanges?.[id])return null;
- const p=projectSmartAccount(original,families,state.seedDetails[id],state.smartChanges[id],state.current.accounts[id]);
+ const p=projectSmartAccount(original,families,state.seedDetails[id],state.smartChanges[id],state.current.accounts[id],state.decorCollection?.[id]);
  if(!p||p.collectionStale)return null;
  const a=p.account,total=state.current.accounts[id].total,free=Math.max(0,capacity-total);
  const eligible=a.candidates.filter(c=>c.tier==='primary'&&!candidateBlock(a,c)&&!a.uncertainSpecies?.includes(c.species)).sort(releaseOrder);

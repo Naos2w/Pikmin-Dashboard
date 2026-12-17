@@ -12,6 +12,7 @@ export type SeedDetailInput={category:string;series?:string|null;note?:string;kn
 export type DecorResult={status:'unknown'|'unadorned'}|{status:'decorated';category:string;series:string};
 export type SeedItem={id:string;seedType:SeedType;color:number|null;stage:'stored'|'planted'|'hatched';detail:SeedDetailInput;recordedAt:string;plantedAt?:string;hatchedColor?:number;hatchedAt?:string;currentEvent?:boolean;eventSeries?:string;result?:DecorResult;identityUncertain?:boolean};
 export type SingleRecordAction=
+ | {account:AccountId;kind:'decorBatch';keys:string[]}
  | {account:AccountId;kind:'completeRecommendation';planDate:string;recommendationId:string;confirmed:true;reviewConfirmed?:true}
  | {account:AccountId;kind:'release';candidate:number;marked:boolean}
  | {account:AccountId;kind:'ordinaryRelease';auditId:string;candidateId:string;confirmed:true}
@@ -25,7 +26,7 @@ export type SingleRecordAction=
 export type RecordAction=SingleRecordAction|{account:AccountId;kind:'batch';confirmed:true;actions:SingleRecordAction[]}|{account:AccountId;kind:'undoBatch';confirmed:true;targetId:string};
 export type RecordEntry={id:string;account:AccountId;kind:string;at:string;summary:string;archived:boolean;undone:boolean;batchId?:string;batchSize?:number;batchIndex?:number};
 export type SmartChange={id:string;kind:string;color?:number;seedId?:string;decorResult?:DecorResult;currentEvent?:boolean;hatchRecordId?:string;eventSeries?:string;quantity?:number;releaseDetail?:ReleaseDetail};
-export type SyncState<D,S>={baseKey:string;revision:number;data:D;current:S;marks:Record<AccountId,number[]>;latestUndo:Record<AccountId,string|null>;history:RecordEntry[];activeIds:string[];ordinaryRelease?:unknown;seedDetails?:Record<AccountId,SeedItem[]>;smartChanges?:Record<AccountId,SmartChange[]>;dailyPlan?:DailyPlan|null;strategySnapshot?:{source:'saved'|'computed';generatedAt:string}};
+export type SyncState<D,S>={latestDecorUndo?:Record<AccountId,string|null>;decorCollection?:Record<AccountId,string[]>;decorCatalog?:{category:string;series:string;species:import('./ordinary-audit-model').Species;name:string;kind:string}[];baseKey:string;revision:number;data:D;current:S;marks:Record<AccountId,number[]>;latestUndo:Record<AccountId,string|null>;history:RecordEntry[];activeIds:string[];ordinaryRelease?:unknown;seedDetails?:Record<AccountId,SeedItem[]>;smartChanges?:Record<AccountId,SmartChange[]>;dailyPlan?:DailyPlan|null;strategySnapshot?:{source:'saved'|'computed';generatedAt:string}};
 export type ManualSeedling={stored:number[];planted:number[];gold:number;large:number;plantedGold?:number;plantedLarge?:number};
 export const COLOR_LABELS=['紅色','黃色','藍色','紫色','白色','羽翅','岩石','冰凍'];
 const ACCOUNT_LABELS={main:'主帳號',c1:'C1',c2:'C2'};
