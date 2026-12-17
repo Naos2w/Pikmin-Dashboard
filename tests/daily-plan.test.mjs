@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {dailyWindow} from '../server/daily-plan.mjs';
 import {project,transact} from '../server/records.mjs';
 import {demo} from './fixtures/demo.mjs';
+import {readSnapshot,saveSnapshot} from '../server/daily-snapshot.mjs';
+import {prepare,READ_SQL} from '../scripts/prepare-daily-snapshot.mjs';
+import {createNeonStore} from '../server/neon-store.mjs';
 const accountIds=['main','c1','c2'];
 const t=(hhmm)=>'2026-12-12T'+hhmm+':00+08:00';
 const row=(id,species='red',opts={})=>({id,ordinal:Number(id.slice(1)),species,category:'restaurant',series:null,label:'Fixture bare',location:'Fixture location',hearts:1,tier:'primary',basis:'bare_covered',keeperOrdinals:[9],difficulty:'B',...opts});
@@ -24,6 +27,41 @@ function fixture(){
 const send=(d,events,id,action,now=t('10:00'))=>{const p=project(d,events,now);return transact(d,events,{requestId:'daily-fixture-'+id,baseKey:p.baseKey,revision:p.revision,action},now)};
 const complete=(p,row,account='main')=>({account,kind:'completeRecommendation',planDate:p.date,recommendationId:row.id,confirmed:true});
 const plan=(d,events,at=t('10:00'))=>project(d,events,at).dailyPlan;
+test('daily snapshot preparation has one guarded update, keeps ledger intact, skips unchanged, and rolls date at 23:00',()=>{
+ const d=fixture(),ledger={version:1,events:[],otherMetadata:'preserved'};
+ const row={snapshots_text:JSON.stringify(d),operations_text:JSON.stringify(ledger),revision:0,row_version:'123'};
+ assert.match(READ_SQL,/singleton=true/);
+ const out=prepare(row,t('23:00'));
+ assert.equal(out.status,'ready');assert.equal(out.date,'2026-12-13');assert.equal(Object.keys(out.summary).length,3);
+ assert.match(out.sql,/WHERE singleton=true AND revision=0 AND xmin::text='123' RETURNING revision$/);
+ const persisted=JSON.parse(out.sql.split('$pikmin_strategy$')[1]);
+ assert.deepEqual(persisted.events,[]);assert.equal(persisted.otherMetadata,'preserved');
+ const p=readSnapshot(d,persisted,t('23:01')).plan;
+ assert.deepEqual(p,JSON.parse(JSON.stringify(plan(d,[],t('23:01')))));
+ assert.equal(project(d,[],'2026-12-13T00:03:00+08:00',p).dailyPlan,p);
+ assert.deepEqual(p,JSON.parse(JSON.stringify(plan(d,[],'2026-12-13T00:03:00+08:00'))));
+ const nextRow={...row,operations_text:JSON.stringify(persisted)};
+ const repeat=prepare(nextRow,'2026-12-13T00:10:00+08:00');assert.equal(repeat.status,'unchanged');assert.equal(repeat.sql,undefined);
+ assert.equal(prepare(nextRow,'2026-12-13T23:00:00+08:00').status,'ready');
+ assert.throws(()=>prepare({...row,revision:1},t('23:00')),/revision/);
+ assert.throws(()=>prepare({...row,row_version:'bad'},t('23:00')),/Incomplete/);
+ const changed=structuredClone(d);changed.capacity++;
+ assert.equal(readSnapshot(changed,persisted,t('23:01')),null);
+ assert.equal(prepare({...row,snapshots_text:JSON.stringify(demo)},t('23:01')).status,'unavailable');
+});
+test('cloud snapshot GET reuses cached plan; batch action writes updated strategy and ledger together with no extra write',async()=>{
+ const d=fixture(),now=new Date().toISOString(),ledger={version:1,events:[]};
+ const initial=saveSnapshot(d,ledger,project(d,[],now).dailyPlan,now);
+ let row={snapshots_text:JSON.stringify(d),operations_text:JSON.stringify(initial),revision:0};
+ const queries=[];const query=async(sql,args)=>{queries.push(sql);if(sql.startsWith('SELECT'))return {rows:[{...row}]};if(sql.startsWith('UPDATE')){assert.equal(args[2],row.revision);row={...row,operations_text:args[0],revision:args[1]};return {rowCount:1}}return {}};
+ const store=createNeonStore({query,connect:async()=>({query,release(){}})});
+ const s=await store.state();assert.equal(s.strategySnapshot.source,'saved');assert.equal(queries.length,1);
+ const r=s.dailyPlan.accounts.main.acquire[0];assert.ok(r);
+ await store.action({requestId:'snapshot-cloud-action',baseKey:s.baseKey,revision:s.revision,action:complete(s.dailyPlan,r)});
+ assert.equal(queries.filter(q=>q.startsWith('UPDATE')).length,1);
+ const updated=JSON.parse(row.operations_text);assert.equal(updated.events.length,1);assert.equal(updated.dailyStrategySnapshot.plan.revision,1);assert.equal(updated.dailyStrategySnapshot.history.length,1);
+ assert.equal((await store.state()).strategySnapshot.source,'saved');
+});
 test('nightly window switches at 23:00 Taiwan, not midnight or UTC midnight',()=>{
  assert.equal(dailyWindow(t('22:59')).date,'2026-12-12');
  assert.equal(dailyWindow(t('23:00')).date,'2026-12-13');
@@ -260,3 +298,4 @@ test('review batch requires explicit verification and rejects invalid, protected
  assert.throws(()=>transact(d,got.events,{requestId:'review-stale-fixture',revision:0,baseKey:got.state.baseKey,action:batch(rows)},t('10:00')),e=>e.status===409);
  assert.equal(got.events.length,1);
 });
+

@@ -190,11 +190,13 @@ function projectCore(d,events,before=Infinity){
     latestUndo:Object.fromEntries(accountIds.map(id=>[id,active.findLast(e=>e.account===id)?.id??null])),
     history:events.slice(-300).reverse().map(e=>({...e,archived:e.baseKey!==key&&!carryIds.has(e.id),undone:undone.has(e.id)}))};
 }
-export function project(d,events,now=new Date().toISOString()){
+export function project(d,events,now=new Date().toISOString(),cachedPlan=null){
   const state=projectCore(d,events);
   const base=d.snapshots.at(-1);
   if(base.smartManagement?.schema!=='smart-inventory-v1'||base.fullCensus?.schema!=='full-decor-dashboard-v1')return state;
   const window=dailyWindow(now),anchor=dailyAnchor(base,window,now);
+  // Only the server-side store supplies a source-verified cached plan.
+  if(cachedPlan?.schema==='daily-plan-v1'&&cachedPlan.baseKey===state.baseKey&&cachedPlan.revision===state.revision&&cachedPlan.date===window.date&&cachedPlan.anchorAt===new Date(anchor).toISOString()&&accountIds.every(id=>cachedPlan.accounts?.[id]))return {...state,dailyPlan:cachedPlan};
   const atCutoff=projectCore(d,events,anchor);
   return {...state,dailyPlan:buildDailyPlan({data:d,atCutoff,current:state,events,window,anchor,now})};
 }
@@ -339,3 +341,4 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   const port=Number(process.env.PIKMIN_RECORD_PORT??8788);
   createRecordServer().listen(port,'127.0.0.1',()=>console.log('Pikmin record service listening on 127.0.0.1:'+port));
 }
+
