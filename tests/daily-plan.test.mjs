@@ -5,6 +5,8 @@ import {project,transact} from '../server/records.mjs';
 import {demo} from './fixtures/demo.mjs';
 import {readSnapshot,saveSnapshot} from '../server/daily-snapshot.mjs';
 import {prepare,READ_SQL} from '../scripts/prepare-daily-snapshot.mjs';
+import {prepareCompact,planHash} from '../scripts/prepare-compact-daily-snapshot.mjs';
+import {createHash} from 'node:crypto';
 import {createNeonStore} from '../server/neon-store.mjs';
 const accountIds=['main','c1','c2'];
 const t=(hhmm)=>'2026-12-12T'+hhmm+':00+08:00';
@@ -49,6 +51,43 @@ test('daily snapshot preparation has one guarded update, keeps ledger intact, sk
  assert.equal(readSnapshot(changed,persisted,t('23:01')),null);
  assert.equal(prepare({...row,snapshots_text:JSON.stringify(demo)},t('23:01')).status,'unavailable');
 });
+function compactFixture(d,ledger){
+ const s=d.snapshots.at(-1),prior=d.snapshots.at(-2),saved=ledger.dailyStrategySnapshot;
+ const key=x=>x?(x.at||x.date)+':'+createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0,16):null;
+ const historical=[];
+ for(const snap of d.snapshots.slice(0,-1))for(const id of accountIds)for(const kind of ['families','eventVariants'])
+  for(const v of snap.fullCensus?.accounts?.[id]?.[kind]??[])if((kind==='families'?v.ordinary:v.count)>0)historical.push([id,kind,v.category,v.series,v.species,snap.at||snap.date]);
+ const smart={schema:s.smartManagement.schema,accounts:{}};
+ for(const id of accountIds){
+  const a=s.smartManagement.accounts[id],{roster,...data}=a;
+  const keys=[...new Set(roster.flatMap(x=>Object.keys(x)))];
+  smart.accounts[id]={data,keys,rows:roster.map(x=>[keys.map(k=>Object.hasOwn(x,k)?'1':'0').join(''),keys.map(k=>x[k]??null)])};
+ }
+ const {snapshots,...root}=d,{smartManagement,fullCensus,...latest}=s;
+ return {revision:ledger.events.length,row_version:'123',bytes:1000,payload:{root,latest,census:fullCensus,smart,history:historical,
+  previous_at:prior?(prior.at||prior.date):null,prevKey:key(prior),baseKey:key(s),events:ledger.events,ledgerVersion:1,
+  cache:{schema:saved.schema,date:saved.plan.date,generatedAt:saved.generatedAt,baseKey:saved.plan.baseKey,planRevision:saved.plan.revision,sourceHash:saved.sourceHash,history:saved.history},
+  sourceHash:saved.sourceHash,planHash:planHash(saved.plan)}};
+}
+test('compact connector proof matches the original full plan and only replaces strategy across the cutoff',()=>{
+ const d=fixture(),now=t('10:00'),ledger=saveSnapshot(d,{version:1,events:[],extraMetadata:'preserve'},plan(d,[],now),now);
+ const row=compactFixture(d,ledger);
+ assert.equal(prepareCompact(row,now).status,'unchanged');
+ const out=prepareCompact(row,t('23:00'));
+ assert.equal(out.status,'ready');assert.equal(out.date,'2026-12-13');
+ assert.match(out.sql,/json_object_agg\(k,CASE WHEN k='dailyStrategySnapshot'/);
+ assert.doesNotMatch(out.sql,/SET snapshots_text|SET revision|updated_at/);
+ assert.match(out.sql,/WHERE singleton=true AND revision=0 AND xmin::text='123' RETURNING revision$/);
+ const saved=JSON.parse(out.sql.split('$pikmin_compact$')[1]);
+ assert.equal(saved.sourceHash,ledger.dailyStrategySnapshot.sourceHash);
+ assert.deepEqual(saved.plan,JSON.parse(JSON.stringify(plan(d,[],t('23:00')))));
+ assert.ok(readSnapshot(d,{...ledger,dailyStrategySnapshot:saved},t('23:01')));
+ assert.throws(()=>prepareCompact({...row,payload:{...row.payload,cache:{...row.payload.cache,sourceHash:'0'.repeat(64)}}},now),/Source\/cache proof/);
+ const corrupt=structuredClone(row);corrupt.payload.smart.accounts.main.rows[0][0]='bad';assert.throws(()=>prepareCompact(corrupt,now),/packed mask/);
+ assert.throws(()=>prepareCompact({...row,bytes:700001},now),/too large/);
+ assert.throws(()=>prepareCompact({...row,payload:{...row.payload,planHash:'0'.repeat(64)}},now),/equivalence failed/);
+});
+
 test('cloud snapshot GET reuses cached plan; batch action writes updated strategy and ledger together with no extra write',async()=>{
  const d=fixture(),now=new Date().toISOString(),ledger={version:1,events:[]};
  const initial=saveSnapshot(d,ledger,project(d,[],now).dailyPlan,now);

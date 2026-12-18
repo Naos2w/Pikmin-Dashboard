@@ -151,11 +151,11 @@ function apply(a,marks,op,d){
 // Reuse the original ledger IDs after a newer verified census. Only complete,
 // source-bound seed chains recorded strictly after that census may cross baselines.
 // Older records and the original revision remain immutable.
-function carriedEvents(d,base,events){
+function carriedEvents(d,base,events,keyFor=baseKey){
   const c=base.carryForward;
   if(c===undefined)return [];
   const prev=d.snapshots.at(-2);
-  assert(prev&&c&&c.fromBaseKey===baseKey(prev)&&Array.isArray(c.eventIds)&&new Set(c.eventIds).size===c.eventIds.length,'跨盤點紀錄來源不一致。',409);
+  assert(prev&&c&&c.fromBaseKey===keyFor(prev)&&Array.isArray(c.eventIds)&&new Set(c.eventIds).size===c.eventIds.length,'跨盤點紀錄來源不一致。',409);
   const before=events.filter(e=>e.baseKey===c.fromBaseKey);
   const undone=new Set(before.filter(e=>e.kind==='undo').map(e=>e.targetId));
   const later=before.filter(e=>e.kind!=='decorBatch'&&e.kind!=='undo'&&!undone.has(e.id)&&Date.parse(e.at)>Date.parse(base.at||base.date));
@@ -176,13 +176,13 @@ function carriedEvents(d,base,events){
   assert([...chains.values()].every(x=>x.stage==='hatched'),'跨盤點花苗仍有未確認操作。',409);
   return later;
 }
-function projectCore(d,events,before=Infinity){
+function projectCore(d,events,before=Infinity,keyFor=baseKey){
   assert(d.schemaVersion===1&&Array.isArray(d.snapshots)&&d.snapshots.length,'盤點資料格式不符。',500);
-  const base=d.snapshots.at(-1), key=baseKey(base), current=structuredClone(base);
+  const base=d.snapshots.at(-1), key=keyFor(base), current=structuredClone(base);
   const marks={main:[],c1:[],c2:[]};
   const seedDetails=blankSeedDetails();
   for(const id of accountIds){const imported=smartSeedBaseline(base,id,d.seedCapacity);if(imported){current.accounts[id].seedling=imported.buckets;seedDetails[id]=imported.items;validateAccount(current.accounts[id],d);validateSeedDetails(current.accounts[id],seedDetails[id]);}}
-  const carry=carriedEvents(d,base,events),carryIds=new Set(carry.map(e=>e.id));
+  const carry=carriedEvents(d,base,events,keyFor),carryIds=new Set(carry.map(e=>e.id));
   const relevant=events.filter(e=>(e.baseKey===key||carryIds.has(e.id))&&(before===Infinity||Date.parse(e.at)<before));
   const undone=new Set(events.filter(e=>e.kind==='undo'&&(before===Infinity||Date.parse(e.at)<before)).map(e=>e.targetId));
   const active=relevant.filter(e=>e.kind!=='undo'&&!undone.has(e.id));
@@ -196,14 +196,14 @@ function projectCore(d,events,before=Infinity){
     latestUndo:Object.fromEntries(accountIds.map(id=>[id,active.findLast(e=>e.account===id)?.id??null])),
     history:events.slice(-300).reverse().map(e=>({...e,archived:e.baseKey!==key&&!carryIds.has(e.id),undone:undone.has(e.id)}))};
 }
-export function project(d,events,now=new Date().toISOString(),cachedPlan=null){
-  const state=projectCore(d,events);
+export function project(d,events,now=new Date().toISOString(),cachedPlan=null,keyFor=baseKey){
+  const state=projectCore(d,events,Infinity,keyFor);
   const base=d.snapshots.at(-1);
   if(base.smartManagement?.schema!=='smart-inventory-v1'||base.fullCensus?.schema!=='full-decor-dashboard-v1')return state;
   const window=dailyWindow(now),anchor=dailyAnchor(base,window,now);
   // Only the server-side store supplies a source-verified cached plan.
   if(cachedPlan?.schema==='daily-plan-v1'&&cachedPlan.baseKey===state.baseKey&&cachedPlan.revision===state.revision&&cachedPlan.date===window.date&&cachedPlan.anchorAt===new Date(anchor).toISOString()&&accountIds.every(id=>cachedPlan.accounts?.[id]))return {...state,dailyPlan:cachedPlan};
-  const atCutoff=projectCore(d,events,anchor);
+  const atCutoff=projectCore(d,events,anchor,keyFor);
   return {...state,dailyPlan:buildDailyPlan({data:d,atCutoff,current:state,events,window,anchor,now})};
 }
 function resolveRecommendation(x,state){
