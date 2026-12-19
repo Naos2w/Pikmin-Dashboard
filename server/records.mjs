@@ -196,7 +196,7 @@ function projectCore(d,events,before=Infinity,keyFor=baseKey){
     latestUndo:Object.fromEntries(accountIds.map(id=>[id,active.findLast(e=>e.account===id)?.id??null])),
     history:events.slice(-300).reverse().map(e=>({...e,archived:e.baseKey!==key&&!carryIds.has(e.id),undone:undone.has(e.id)}))};
 }
-export function project(d,events,now=new Date().toISOString(),cachedPlan=null,keyFor=baseKey){
+export function project(d,events,now=new Date().toISOString(),cachedPlan=null,keyFor=baseKey,{goldReviewEnabled=true}={}){
   const state=projectCore(d,events,Infinity,keyFor);
   const base=d.snapshots.at(-1);
   if(base.smartManagement?.schema!=='smart-inventory-v1'||base.fullCensus?.schema!=='full-decor-dashboard-v1')return state;
@@ -204,7 +204,7 @@ export function project(d,events,now=new Date().toISOString(),cachedPlan=null,ke
   // Only the server-side store supplies a source-verified cached plan.
   if(cachedPlan?.schema==='daily-plan-v1'&&cachedPlan.baseKey===state.baseKey&&cachedPlan.revision===state.revision&&cachedPlan.date===window.date&&cachedPlan.anchorAt===new Date(anchor).toISOString()&&accountIds.every(id=>cachedPlan.accounts?.[id]))return {...state,dailyPlan:cachedPlan};
   const atCutoff=projectCore(d,events,anchor,keyFor);
-  return {...state,dailyPlan:buildDailyPlan({data:d,atCutoff,current:state,events,window,anchor,now})};
+  return {...state,dailyPlan:buildDailyPlan({data:d,atCutoff,current:state,events,window,anchor,now,goldReviewEnabled})};
 }
 function resolveRecommendation(x,state){
   assert(x.confirmed===true,'請確認遊戲已實際完成。',400);
