@@ -95,7 +95,7 @@ test('review release selection is live-only, combines with safe selections, and 
  const inventory=readFileSync(new URL('../src/smart-inventory.tsx',import.meta.url),'utf8');
  const card=workspace.slice(workspace.indexOf('<TaskCard icon="release"'),workspace.indexOf('<TaskCard icon="acquire"'));
  assert.match(card,/<ReleaseReviewList s=\{strategy\} selection=/);
- assert.match(card,/count=\{countPending\(p.release\)\+reviewTotal\}/);
+ assert.match(card,/count=\{countPending\(p.release\)\+reviewTotal\+goldReviewTotal\}/);
  assert.match(card,/!showRows\(p.release\).length&&!reviewTotal/);
  assert.match(workspace,/queuedRelease=\[\.\.\.selectedRows\(p.release\),\.\.\.queuedReview\]/);
  assert.match(workspace,/reviewConfirmed:true as const/);
@@ -149,4 +149,16 @@ test('task-first homepage, new collection grid and custom release use existing s
  assert.match(workspace,/<TaskCard icon="seed" title="推薦種植"/);
  assert.match(workspace,/<TaskCard icon="acquire" title="推薦取得"/);
  assert.match(manual,/releaseOnly\?'inventoryRelease'/);
+});
+
+test('approved gold group tier uses remaining surplus and protects one gold member and favourites',()=>{
+ const input=make();input.capacity=input.counts.reduce((n,x)=>n+x,0)+3;
+ for(const r of input.projection.account.roster.filter(r=>r.species==='purple')){delete r.hearts;delete r.favorite}
+ input.projection.account.roster.find(r=>r.species==='purple').favorite=true;
+ const old=buildDailyStrategy(input),s=buildDailyStrategy({...input,goldReviewEnabled:true});
+ assert.deepEqual(s.review,old.review);assert.equal(old.goldReview,undefined);
+ assert.equal(s.goldReviewCount,3);assert.equal(s.goldReview[0].heldAfter,1);assert.equal(s.goldReview[0].species,'purple');
+ assert.ok(!('releaseDetail' in s.goldReview[0]));assert.equal(s.shortfall,old.shortfall-3);
+ input.counts[3]=targets[3];input.capacity=input.counts.reduce((n,x)=>n+x,0)+3;
+ assert.equal(buildDailyStrategy({...input,goldReviewEnabled:true}).goldReviewCount,0);
 });
