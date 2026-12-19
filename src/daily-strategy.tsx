@@ -1,5 +1,5 @@
 import React from 'react';
-import type {DailyPlan,DailyStrategy,StrategyReview} from './daily-checklist-model';
+import type {DailyPlan,DailyStrategy,StrategyReview,GoldGroupReview} from './daily-checklist-model';
 import {SPECIES_LABEL,type Species} from './ordinary-audit-model';
 import {SpeciesIcon,DecorIcon} from './visual-icons';
 import type {AccountId} from './manual';
@@ -10,7 +10,15 @@ function Icon({species,category}:{species:string;category:string}){return <span 
 function ExpandList<T extends {id:string}>({rows,render,empty}:{rows:T[];render:(r:T)=>React.ReactNode;empty:string}){
  return rows.length?<>{rows.slice(0,5).map(render)}{rows.length>5&&<details className="daily-completed"><summary>查看其餘 {rows.length-5} 項</summary>{rows.slice(5).map(render)}</details>}</>:<p className="v2-empty">{empty}</p>
 }
-type ReviewSelection={selected:(id:string)=>boolean;pending:(id:string)=>boolean;editable:boolean;onToggle:(id:string)=>void};
+type ReviewSelection={selected:(id:string)=>boolean;pending:(id:string)=>boolean;editable:boolean;onToggle:(id:string)=>void;goldQuantity?:(id:string,max:number)=>number;onGoldQuantity?:(id:string,n:number)=>void};
+function GoldReviewRow({r,selection}:{r:GoldGroupReview;selection?:ReviewSelection}){
+ const selectable=!!selection?.goldQuantity&&!!selection?.onGoldQuantity,checked=selectable&&!!selection?.selected(r.id),pending=selectable&&!!selection?.pending(r.id),qty=selection?.goldQuantity?.(r.id,r.quantity)??r.quantity;
+ return <div className={'strategy-row review-choice'+(checked?' is-selected':'')+(pending?' is-syncing':'')} key={r.id}>
+  {selectable&&<label className="review-check"><input type="checkbox" checked={checked} disabled={!selection?.editable||pending} onChange={()=>selection?.onToggle(r.id)} aria-label={'已實際放生並核對 '+speciesLabel(r.species)+' '+r.label+' '+qty+' 隻金心重複款'}/></label>}
+  <Icon species={r.species} category={r.category}/><div><strong>{speciesLabel(r.species)} · {r.label} × {qty}</strong><small>目前 {r.held} 隻 · 放生後保留 {r.held-qty} 隻</small>
+  {selectable&&r.quantity>1&&<label className="strategy-note">實際放生數量 <select aria-label={speciesLabel(r.species)+' '+r.label+' 實際放生數量'} disabled={!selection?.editable||pending} value={qty} onChange={e=>selection?.onGoldQuantity?.(r.id,Number(e.target.value))}>{Array.from({length:r.quantity},(_,i)=><option key={i+1} value={i+1}>{i+1} 隻</option>)}</select></label>}
+  <details className="release-row-evidence"><summary>核對依據</summary><small>同款有 {r.goldKnown} 隻已進入金心。確認實際放生的個體非最愛，並保留同款金心最高者。這是群組數量，非個體識別。</small></details></div><span className="strategy-status conditional">{pending?'同步中':checked?'已選取':'金心待核對'}</span></div>;
+}
 function ReviewRow({r,selection}:{r:StrategyReview;selection?:ReviewSelection}){
  const selectable=!!selection&&r.tier!=='protected',checked=selectable&&!!selection?.selected(r.id),pending=selectable&&!!selection?.pending(r.id);
  const position=r.section&&r.row&&r.col?` · ${r.section==='squad'?'小隊':r.section==='standby'?'待命區':'清單'} 第 ${r.row} 列 / ${r.col} 格` : '';
@@ -25,7 +33,7 @@ export function ReleaseReviewList({s,standalone=false,selection}:{s:DailyStrateg
   {selection&&!!(low.length+conditional.length)&&<p className="review-check-guide">在遊戲核對非最愛、無金心與同款保留者，實際放生後勾選；下方一次同步。</p>}
   {!!low.length&&<div className="release-review-tier"><h4>第一順位・低心數覆核 <span>{s.reviewCount} 隻</span></h4>{low.map(r=><ReviewRow key={r.id} r={r} selection={selection}/>)}</div>}
   {!!conditional.length&&<div className="release-review-tier"><h4>第二順位・四心槽重複款 <span>{s.conditionalCount} 隻</span></h4><p className="strategy-note">僅限同色同飾品已重複、尚未開始金心的候選。</p>{conditional.map(r=><ReviewRow key={r.id} r={r} selection={selection}/>)}</div>}
-  {!!goldGroups.length&&<div className="release-review-tier"><h4>第三順位・已有金心的普通重複款 <span>{s.goldReviewCount} 隻</span></h4><p className="strategy-note">僅為同款數量候選，不指定個體。請確認非最愛、保留同款金心最高者；完成後使用自訂放生同步已實際放生的數量。</p>{goldGroups.map(r=><div className="strategy-row" key={r.id}><Icon species={r.species} category={r.category}/><div><strong>{speciesLabel(r.species)} · {r.label} × {r.quantity}</strong><small>目前 {r.held} 隻 · 放生後保留 {r.heldAfter} 隻</small><details className="release-row-evidence"><summary>核對依據</summary><small>{r.reason}</small></details></div><span className="strategy-status conditional">金心待核對</span></div>)}</div>}
+  {!!goldGroups.length&&<div className="release-review-tier"><h4>第三順位・已有金心的普通重複款 <span>{s.goldReviewCount} 隻</span></h4><p className="strategy-note">僅為同款數量候選，不指定個體。確認非最愛、保留同款金心最高者；實際放生後選擇數量並勾選，再批次同步。</p>{goldGroups.map(r=><GoldReviewRow key={r.id} r={r} selection={selection}/>)}</div>}
   {standalone&&!low.length&&!conditional.length&&!goldGroups.length&&<p className="v2-empty">{s.afterHatchNeed?'目前無新增的個體覆核候選。':'目前不用額外整理。'}</p>}
   {!!s.protectedReview?.length&&<details className="daily-completed"><summary>已排除的四心槽重複個體（{s.protectedCount} 隻）</summary>{s.protectedReview.map(r=><ReviewRow key={r.id} r={r}/>)}</details>}
   {s.shortfall>0&&<p className="v2-warning">即使所有候選均覆核通過並放生，孵化後仍差 {s.shortfall} 格。勿強行放生。</p>}
