@@ -19,16 +19,17 @@ function ReviewRow({r,selection}:{r:StrategyReview;selection?:ReviewSelection}){
 // Only the current actionable homepage supplies selection; historical /
 // diagnostic lists remain read-only. Protected rows never have checkboxes.
 export function ReleaseReviewList({s,standalone=false,selection}:{s:DailyStrategy;standalone?:boolean;selection?:ReviewSelection}){
- const low=s.review.filter(r=>r.tier==='check'),conditional=s.review.filter(r=>r.tier==='conditional');
+ const low=s.review.filter(r=>r.tier==='check'),conditional=s.review.filter(r=>r.tier==='conditional'),goldGroups=s.goldReview??[];
  return <section className={'release-review-list'+(standalone?' is-standalone':'')} aria-label="放生覆核候選">
-  {standalone&&<><h4>今日放生推薦</h4><div className="strategy-counts"><span>可勾選同步 {s.safePending} 隻（今日行動清單）</span><span>待覆核 {s.reviewCount+(s.conditionalCount??0)} 隻</span></div></>}
+  {standalone&&<><h4>今日放生推薦</h4><div className="strategy-counts"><span>可勾選同步 {s.safePending} 隻（今日行動清單）</span><span>待覆核 {s.reviewCount+(s.conditionalCount??0)+(s.goldReviewCount??0)} 隻</span></div></>}
   {selection&&!!(low.length+conditional.length)&&<p className="review-check-guide">在遊戲核對非最愛、無金心與同款保留者，實際放生後勾選；下方一次同步。</p>}
   {!!low.length&&<div className="release-review-tier"><h4>第一順位・低心數覆核 <span>{s.reviewCount} 隻</span></h4>{low.map(r=><ReviewRow key={r.id} r={r} selection={selection}/>)}</div>}
   {!!conditional.length&&<div className="release-review-tier"><h4>第二順位・四心槽重複款 <span>{s.conditionalCount} 隻</span></h4><p className="strategy-note">僅限同色同飾品已重複、尚未開始金心的候選。</p>{conditional.map(r=><ReviewRow key={r.id} r={r} selection={selection}/>)}</div>}
-  {standalone&&!low.length&&!conditional.length&&<p className="v2-empty">{s.afterHatchNeed?'目前無新增的個體覆核候選。':'目前不用額外整理。'}</p>}
+  {!!goldGroups.length&&<div className="release-review-tier"><h4>第三順位・已有金心的普通重複款 <span>{s.goldReviewCount} 隻</span></h4><p className="strategy-note">僅為同款數量候選，不指定個體。請確認非最愛、保留同款金心最高者；完成後使用自訂放生同步已實際放生的數量。</p>{goldGroups.map(r=><div className="strategy-row" key={r.id}><Icon species={r.species} category={r.category}/><div><strong>{speciesLabel(r.species)} · {r.label} × {r.quantity}</strong><small>目前 {r.held} 隻 · 放生後保留 {r.heldAfter} 隻</small><details className="release-row-evidence"><summary>核對依據</summary><small>{r.reason}</small></details></div><span className="strategy-status conditional">金心待核對</span></div>)}</div>}
+  {standalone&&!low.length&&!conditional.length&&!goldGroups.length&&<p className="v2-empty">{s.afterHatchNeed?'目前無新增的個體覆核候選。':'目前不用額外整理。'}</p>}
   {!!s.protectedReview?.length&&<details className="daily-completed"><summary>已排除的四心槽重複個體（{s.protectedCount} 隻）</summary>{s.protectedReview.map(r=><ReviewRow key={r.id} r={r}/>)}</details>}
   {s.shortfall>0&&<p className="v2-warning">即使所有候選均覆核通過並放生，孵化後仍差 {s.shortfall} 格。勿強行放生。</p>}
-  {!!(low.length+conditional.length)&&<p className="strategy-note">盤點編號及位置不是遊戲固定識別碼；{s.review[0]?.observedAt?'個體盤點 '+dateTime(s.review[0].observedAt)+'。':''}請確認同款保留者、非最愛及實際友好度。若圖鑑缺款或有金心請保留。{selection?'只有已核對同一個體且已在遊戲放生的項目才勾選；確認同款保留者仍在、非最愛、無金心。':'請回到帳號管理的推薦放生勾選已完成的操作。'}</p>}
+  {!!(low.length+conditional.length)&&<p className="strategy-note">盤點編號及位置不是遊戲固定識別碼；{s.review[0]?.observedAt?'個體盤點 '+dateTime(s.review[0].observedAt)+'。':''}請確認同款保留者、非最愛及實際友好度。第一、二順位若圖鑑缺款或有金心請保留。{selection?'只有已核對同一個體且已在遊戲放生的項目才勾選；確認同款保留者仍在、非最愛、無金心。':'請回到帳號管理的推薦放生勾選已完成的操作。'}</p>}
  </section>;
 }
 export function PlantRecommendation({s}:{s:DailyStrategy}){
