@@ -16,7 +16,7 @@ export function summarizePlan(plan){
   const p=plan.accounts[id];
   if(!p?.available)return [id,{available:false,reason:p?.reason??'盤點基準待核對'}];
   const count=(rows,status)=>rows.filter(r=>r.status===status).length;
-  return [id,{available:true,freeSlots:p.freeSlots??null,releaseNeeded:p.releaseNeeded,releaseShortfall:p.releaseShortfall,releasePending:count(p.release,'pending'),releaseDone:count(p.release,'done')+(p.reviewDone?.length??0),review:p.strategy?.reviewCount??0,conditional:p.strategy?.conditionalCount??0,...(p.strategy?.goldReviewCount!=null?{goldReview:p.strategy.goldReviewCount}:{}),acquire:count(p.acquire,'pending'),training:(p.strategy?.eventGrowth?.length??0)+(p.strategy?.ordinaryTraining?.length??0),plant:p.strategy?.seeds?.filter(r=>r.action==='plant').length??0}];
+  return [id,{available:true,freeSlots:p.freeSlots??null,releaseNeeded:p.releaseNeeded,releaseShortfall:p.releaseShortfall,releasePending:count(p.release,'pending'),releaseDone:count(p.release,'done')+(p.reviewDone??[]).reduce((n,r)=>n+(r.quantity??1),0),review:p.strategy?.reviewCount??0,conditional:p.strategy?.conditionalCount??0,...(p.strategy?.goldReviewCount!=null?{goldReview:p.strategy.goldReviewCount}:{}),acquire:count(p.acquire,'pending'),training:(p.strategy?.eventGrowth?.length??0)+(p.strategy?.ordinaryTraining?.length??0),plant:p.strategy?.seeds?.filter(r=>r.action==='plant').length??0}];
  }));
 }
 export function saveSnapshot(data,ledger,plan,now=new Date()){
