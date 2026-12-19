@@ -348,3 +348,32 @@ test('compact connector migrates a proven previous plan without the approved gol
  const saved=JSON.parse(out.sql.split('$pikmin_compact$')[1]);
  assert.deepEqual(saved.plan,JSON.parse(JSON.stringify(project(d,[],now).dailyPlan)));
 });
+
+function goldBatchFixture(){
+ const d=reviewFixture(),s=d.snapshots.at(-1),a=s.smartManagement.accounts.main,c=s.fullCensus.accounts.main;
+ const add=(sp,category,series,offset)=>{for(let i=0;i<3;i++)a.roster.push({id:'p'+(offset+i),ordinal:offset+i,species:sp,category,series,classification:'ordinary',goldProgress:true,heartSlots:4,decision:'hold',favorite:i===0?true:undefined});c.families.push({category,series,species:sp,ordinary:3,rare:0,familyOnly:0,count:3})};
+ add('purple','roadside','coin',40);add('winged','park','threeLeaf',50);
+ return d;
+}
+const goldAction=(p,g,n=g.quantity)=>({...complete(p,g),goldReviewConfirmed:true,goldReviewQuantity:n});
+test('gold group review supports partial quantity, mixed review batch, true ledger quantities and atomic undo without invented identities',()=>{
+ const d=goldBatchFixture(),p=plan(d,[]),a=p.accounts.main,g=a.strategy.goldReview;
+ assert.equal(g.length,2);assert.equal(g[0].quantity,2);assert.equal(g[1].quantity,2);
+ const actions=[...a.release.filter(r=>r.status==='pending').map(r=>complete(p,r)),...a.strategy.review.map(r=>reviewAction(p,r)),goldAction(p,g[0],1),goldAction(p,g[1],2)];
+ const out=send(d,[],'gold-mixed',batch(actions));
+ assert.equal(out.state.current.accounts.main.total,291);assert.equal(out.state.current.accounts.c1.total,299);
+ const logged=out.events.filter(e=>e.recommendation?.goldReview===true);
+ assert.deepEqual(logged.map(e=>e.quantity),[1,2]);assert.ok(logged.every(e=>e.releaseDetail.kind==='ordinary'&&!e.releaseDetail.candidateId));
+ assert.equal(out.state.dailyPlan.accounts.main.reviewDone.filter(r=>r.goldReview).reduce((n,r)=>n+r.quantity,0),3);
+ assert.ok(out.events.every(e=>e.batchId===out.events[0].id));
+ const undone=send(d,out.events,'gold-mixed-undo',{account:'main',kind:'undoBatch',confirmed:true,targetId:out.events.at(-1).id});
+ assert.equal(undone.state.current.accounts.main.total,299);assert.equal(undone.state.dailyPlan.accounts.main.strategy.goldReviewCount,4);
+});
+test('gold group review refuses missing verification, over-quantity, duplicate and unrecognized groups without altering inventory',()=>{
+ const d=goldBatchFixture(),p=plan(d,[]),g=p.accounts.main.strategy.goldReview,action=goldAction(p,g[0]),events=[];
+ assert.throws(()=>send(d,events,'gold-no-confirm',batch([{...action,goldReviewConfirmed:false}])),e=>e.status===400);
+ assert.throws(()=>send(d,events,'gold-too-many',batch([action,{...goldAction(p,g[1]),goldReviewQuantity:3}])),e=>e.status===409);
+ assert.throws(()=>send(d,events,'gold-duplicate',batch([action,action])),e=>e.status===400);
+ assert.throws(()=>send(d,events,'gold-unknown',batch([{...action,recommendationId:'gold-group:fake'}])),e=>e.status===409);
+ assert.equal(events.length,0);assert.equal(project(d,events,t('10:00')).current.accounts.main.total,299);
+});
