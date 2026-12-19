@@ -97,12 +97,12 @@ test('review release selection is live-only, combines with safe selections, and 
  assert.match(card,/<ReleaseReviewList s=\{strategy\} selection=/);
  assert.match(card,/count=\{countPending\(p.release\)\+reviewTotal\+goldReviewTotal\}/);
  assert.match(card,/!showRows\(p.release\).length&&!reviewTotal/);
- assert.match(workspace,/queuedRelease=\[\.\.\.selectedRows\(p.release\),\.\.\.queuedReview\]/);
- assert.match(workspace,/reviewConfirmed:true as const/);
+ assert.match(workspace,/queuedRelease=\[\.\.\.selectedRows\(p.release\),\.\.\.queuedReview,\.\.\.queuedGold\]/);
+ assert.match(workspace,/reviewConfirmed:true as const/);assert.match(workspace,/goldReviewConfirmed:true as const,goldReviewQuantity:row.goldQuantity/);assert.match(workspace,/selectedQuantity\(queuedRelease\)>30/);
  assert.match(card,/submitBar\(queuedRelease,'同步已放生','隻'\)/);
  const review=panels.slice(panels.indexOf('export function ReleaseReviewList'),panels.indexOf('export function DailyStrategyPanel'));
  assert.match(review,/第一順位/);
- assert.match(review,/第二順位/);
+ assert.match(review,/第二順位/);assert.match(review,/第三順位/);assert.match(review,/<GoldReviewRow key=\{r.id\} r=\{r\} selection=\{selection\}/);assert.match(panels,/實際放生數量/);
  assert.match(panels,/selectable=!!selection&&r.tier!=='protected'/);
  assert.match(panels,/已實際放生並核對/);
  assert.match(review,/protectedReview.map\(r=><ReviewRow key=\{r.id\} r=\{r\}\/>\)/);
