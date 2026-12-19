@@ -127,7 +127,7 @@ export function buildDailyPlan({data,atCutoff,current,events,window,anchor,now,g
    return row;
   });
   const strategy=policy&&Array.isArray(data.targets)&&data.targets.length===8&&data.targets.every(x=>Number.isInteger(x)&&x>=0)?buildDailyStrategy({projection:live.p,counts:current.current.accounts[id].counts,targets:data.targets,capacity:data.capacity,reserve:policy.freeTarget,release,items:current.seedDetails[id],census:base.fullCensus.accounts[id],changes:current.smartChanges[id],policy,now,goldReviewEnabled}):undefined;
-  const reviewDone=after.filter(e=>e.kind==='inventoryRelease'&&e.recommendation?.date===window.date&&e.recommendation.review===true).map(e=>({id:e.recommendation.id,species:species[e.color],category:e.releaseDetail.category,label:e.recommendation.label,ordinal:e.recommendation.ordinal,eventId:e.id,completedAt:e.at}));
+  const reviewDone=after.filter(e=>e.kind==='inventoryRelease'&&e.recommendation?.date===window.date&&(e.recommendation.review===true||e.recommendation.goldReview===true)).map(e=>({id:e.recommendation.id,species:species[e.color],category:e.releaseDetail.category,label:e.recommendation.label,...(e.recommendation.goldReview===true?{quantity:e.quantity,goldReview:true}:{ordinal:e.recommendation.ordinal}),eventId:e.id,completedAt:e.at}));
   result.accounts[id]={available:true,release,acquire,strategy,reviewDone,releaseNeeded:live.required,releaseShortfall:policy?Math.max(0,remaining):Math.max(0,live.required-live.eligible.length),seedFree:live.acquisition.free,freeSlots:live.free,management:live.management};
  }
  return result;
