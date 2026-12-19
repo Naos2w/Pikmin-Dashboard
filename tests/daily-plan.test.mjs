@@ -338,3 +338,13 @@ test('review batch requires explicit verification and rejects invalid, protected
  assert.equal(got.events.length,1);
 });
 
+
+test('compact connector migrates a proven previous plan without the approved gold review tier',()=>{
+ const d=fixture(),now=t('10:00');d.managementPolicy={mode:'element-event-collection',freeTarget:10,elementMinimum:40,eventReviewThrough:'2026-12-31'};
+ const legacy=project(d,[],now,null,undefined,{goldReviewEnabled:false}).dailyPlan;
+ const ledger=saveSnapshot(d,{version:1,events:[]},legacy,now),row=compactFixture(d,ledger);
+ const out=prepareCompact(row,now);
+ assert.equal(out.status,'ready');assert.match(out.sql,/RETURNING revision$/);
+ const saved=JSON.parse(out.sql.split('$pikmin_compact$')[1]);
+ assert.deepEqual(saved.plan,JSON.parse(JSON.stringify(project(d,[],now).dailyPlan)));
+});
