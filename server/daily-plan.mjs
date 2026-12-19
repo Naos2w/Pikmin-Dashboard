@@ -50,7 +50,7 @@ const releaseKey=e=>e.kind==='inventoryRelease'&&e.quantity===1?e.releaseDetail?
 function finish(row,event){
  return {...row,status:'done',reason:'已同步',completedAt:event.at,eventId:event.id};
 }
-export function buildDailyPlan({data,atCutoff,current,events,window,anchor,now}){
+export function buildDailyPlan({data,atCutoff,current,events,window,anchor,now,goldReviewEnabled=true}){
  const base=data.snapshots.at(-1);
  if(base?.smartManagement?.schema!=='smart-inventory-v1'||base.fullCensus?.schema!=='full-decor-dashboard-v1')return null;
  // The 23:00 plan is for the next Taiwan calendar day. Keep policy/event
@@ -126,7 +126,7 @@ export function buildDailyPlan({data,atCutoff,current,events,window,anchor,now})
    seedSlots--;
    return row;
   });
-  const strategy=policy&&Array.isArray(data.targets)&&data.targets.length===8&&data.targets.every(x=>Number.isInteger(x)&&x>=0)?buildDailyStrategy({projection:live.p,counts:current.current.accounts[id].counts,targets:data.targets,capacity:data.capacity,reserve:policy.freeTarget,release,items:current.seedDetails[id],census:base.fullCensus.accounts[id],changes:current.smartChanges[id],policy,now}):undefined;
+  const strategy=policy&&Array.isArray(data.targets)&&data.targets.length===8&&data.targets.every(x=>Number.isInteger(x)&&x>=0)?buildDailyStrategy({projection:live.p,counts:current.current.accounts[id].counts,targets:data.targets,capacity:data.capacity,reserve:policy.freeTarget,release,items:current.seedDetails[id],census:base.fullCensus.accounts[id],changes:current.smartChanges[id],policy,now,goldReviewEnabled}):undefined;
   const reviewDone=after.filter(e=>e.kind==='inventoryRelease'&&e.recommendation?.date===window.date&&e.recommendation.review===true).map(e=>({id:e.recommendation.id,species:species[e.color],category:e.releaseDetail.category,label:e.recommendation.label,ordinal:e.recommendation.ordinal,eventId:e.id,completedAt:e.at}));
   result.accounts[id]={available:true,release,acquire,strategy,reviewDone,releaseNeeded:live.required,releaseShortfall:policy?Math.max(0,remaining):Math.max(0,live.required-live.eligible.length),seedFree:live.acquisition.free,freeSlots:live.free,management:live.management};
  }
