@@ -15,7 +15,7 @@ const name=v=>categoryNames.get(v.category)??v.category;
 const highValue=v=>['allMissing','potential'].includes(v.status);
 const priority=v=>rank.indexOf(v.difficulty);
 
-export function buildDailyStrategy({projection,counts,targets,capacity,reserve,release,items=[],census,changes=[],policy,now=new Date()}){
+export function buildDailyStrategy({projection,counts,targets,capacity,reserve,release,items=[],census,changes=[],policy,now=new Date(),goldReviewEnabled=false}){
  const a=projection.account,free=Math.max(0,capacity-counts.reduce((n,x)=>n+x,0)),planted=a.planted;
  const nowNeed=Math.max(0,reserve-free),afterHatchNeed=Math.max(0,reserve+planted-free);
  const limits=Object.fromEntries(colors.map((c,i)=>[c,Math.max(0,counts[i]-Math.max(targets[i],element.has(c)?policy?.elementMinimum??40:0))]));
@@ -77,6 +77,31 @@ export function buildDailyStrategy({projection,counts,targets,capacity,reserve,r
  // Second-tier candidates require explicit live verification before recording.
  // Never count them as automatically safe; no promotion of four-slot bare individuals.
  for(const g of pool.filter(g=>four(g.r)))add(review,g.r,{...groupMeta(g),reason:'第二順位：四心槽、盤點未見金心；須現場確認實際心數。'+groupMeta(g).reason},limits,true,'conditional');
+ // Third priority is an exact ordinary gold-progress GROUP, never a guessed individual.
+ // Unknown gold-heart counts/favourite state must be verified in-game; this is not a completion row.
+ const goldReview=[];
+ if(goldReviewEnabled&&remaining>0){
+  const rankGold={C:0,B:1,A:2},easy=new Set(['roadside','park','water','restaurant']);
+  const initialLimits={...limits},priorGroups=new Set(review.filter(r=>r.releaseDetail?.kind==='ordinary').map(r=>key({...r,series:r.releaseDetail.series})));
+  const groups=[];
+  for(const f of projection.families){
+   const v=variants.get(key(f)),d=difficulty(f.category);
+   if(!v||v.kind!=='ordinary'||!Object.hasOwn(rankGold,d)||!Number.isInteger(f.ordinary)||f.ordinary<2||guarded.has(f.species)||unknown.has(source(f))||pendingGroups.has(key(f))||priorGroups.has(key(f))||limits[f.species]<=0)continue;
+   const members=a.roster.filter(r=>r.classification==='ordinary'&&key(r)===key(f)&&!r.reason?.includes('可能已放生')&&!pendingIds.has(r.id));
+   if(members.length!==f.ordinary||members.some(r=>!Number.isInteger(r.ordinal)))continue;
+   const gold=members.filter(r=>r.goldProgress===true&&r.heartSlots===4);
+   const max=Math.min(gold.length-1,gold.filter(r=>r.favorite!==true).length);
+   if(max<1)continue;
+   groups.push({f,v,d,max,gold:gold.length});
+  }
+  groups.sort((x,y)=>Number(element.has(x.f.species))-Number(element.has(y.f.species))||rankGold[x.d]-rankGold[y.d]||Number(!easy.has(x.f.category))-Number(!easy.has(y.f.category))||initialLimits[y.f.species]-initialLimits[x.f.species]||y.max-x.max||x.v.name.localeCompare(y.v.name,'zh-Hant')||x.f.species.localeCompare(y.f.species));
+  for(const {f,v,d,max,gold} of groups){
+   const quantity=Math.min(max,limits[f.species],remaining);
+   if(quantity<=0)continue;
+   goldReview.push({id:'gold-group:'+key(f),species:f.species,category:f.category,series:f.series,label:v.name,difficulty:d,held:f.ordinary,goldKnown:gold,quantity,heldAfter:f.ordinary-quantity,reason:'第三順位：同色同普通飾品已重複，兩隻以上已開始金心；遊戲內確認非最愛、保留實際金心最高的同款個體，完成後用自訂放生登記。'});
+   limits[f.species]-=quantity;remaining-=quantity;
+  }
+ }
  // Remaining candidates beyond the capacity target are intentionally omitted.
 
 
@@ -132,5 +157,5 @@ export function buildDailyStrategy({projection,counts,targets,capacity,reserve,r
   ordinaryTraining.push({id:'keeper:'+r.id,species:r.species,category:r.category,label:v.name,ordinal:r.ordinal,stage:r.hearts<4?'red':'gold',hearts:r.hearts,origin:'普通款保留者',observedAt:a.observedAt});
  }
  ordinaryTraining.sort((x,y)=>Number(element.has(y.species))-Number(element.has(x.species))||stages[x.stage]-stages[y.stage]||y.hearts-x.hearts||x.ordinal-y.ordinal);
- return {free,reserve,planted,nowNeed,afterHatchNeed,safePending:pending.length,reviewCount:amount(review.filter(r=>r.tier==='check')),conditionalCount:amount(review.filter(r=>r.tier==='conditional')),protectedCount:amount(protectedReview),shortfall:remaining,review,protectedReview,eventGrowth,ordinaryTraining,growth,seeds};
+ return {free,reserve,planted,nowNeed,afterHatchNeed,safePending:pending.length,reviewCount:amount(review.filter(r=>r.tier==='check')),conditionalCount:amount(review.filter(r=>r.tier==='conditional')),protectedCount:amount(protectedReview),...(goldReviewEnabled?{goldReviewCount:amount(goldReview),goldReview}:{}),shortfall:remaining,review,protectedReview,eventGrowth,ordinaryTraining,growth,seeds};
 }
