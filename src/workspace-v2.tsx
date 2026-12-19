@@ -54,7 +54,7 @@ function ChecklistRow({row,editable,pending,lastUndo,selected,undoBatch,onCheck,
 }
 function DailyChecklist({plan,account,editable,lastUndo,latestOperation,pendingAction,onComplete,onUndo,onCollection,onRecord,customRelease}:{plan:DailyPlan;account:AccountId;editable:boolean;lastUndo?:string|null;latestOperation?:RecordEntry;pendingAction:RecordAction|null;onComplete:(a:RecordAction)=>Promise<boolean>;onUndo:(id:string)=>void;onCollection:(mode:CollectionMode,filter?:string)=>void;onRecord:(prefill?:RecordPrefill)=>void;customRelease?:React.ReactNode}){
  const p=plan.accounts[account],strategy=p.strategy;
- const reviewTotal=(strategy?.reviewCount??0)+(strategy?.conditionalCount??0);
+ const reviewTotal=(strategy?.reviewCount??0)+(strategy?.conditionalCount??0),goldReviewTotal=strategy?.goldReviewCount??0;
  const [selected,setSelected]=useState<string[]>([]);
  const all:ChecklistItem[]=[...p.release,...p.acquire],done=countDone(all),pending=countPending(all)+reviewTotal,paused=all.length-countDone(all)-countPending(all);
  const action=pendingAction?.account===account?pendingAction:null;
@@ -80,14 +80,14 @@ function DailyChecklist({plan,account,editable,lastUndo,latestOperation,pendingA
   <div className="daily-check-heading"><div><h3>{plan.date.slice(5).replace('-','/')} 行動清單</h3><p>完成遊戲操作後多選，再一次同步。</p></div><span className="daily-check-progress"><strong>{pending}</strong><span> 項可登記</span></span></div>
   {latestOperation&&<LatestOperation entry={latestOperation} editable={editable} pending={(action?.kind==='undo'||action?.kind==='undoBatch')&&action.targetId===latestOperation.id} onUndo={onUndo}/>}
   {!p.available?<><p className="notice">收藏基準待核對，暫不產生建議。仍可手動同步已完成的操作。</p>{customRelease}</>:<div className="v2-action-grid daily-check-grid">
-   <TaskCard icon="release" title="推薦放生" count={countPending(p.release)+reviewTotal} unit="隻候選" desc="先核對保留者、友好度及非當期加成，再實際放生；完成後才同步。">
+   <TaskCard icon="release" title="推薦放生" count={countPending(p.release)+reviewTotal+goldReviewTotal} unit="隻候選" desc="先核對保留者、友好度及非當期加成，再實際放生；完成後才同步。">
     {plan.policy&&<p className="daily-check-note"><WorkspaceIcon name="info"/><span>目前空格 {p.freeSlots??0} / 目標 {plan.policy.freeTarget}{strategy?' · 孵化後需整理 '+strategy.afterHatchNeed+' 隻':''}。</span></p>}
     {!!showRows(p.release).length&&<h4 className="release-review-heading">可勾選同步 · {countPending(p.release)} 隻</h4>}
     {showRows(p.release).map(render)}
     {strategy&&<ReleaseReviewList s={strategy} selection={{selected:id=>selected.includes(id),pending:reviewPending,editable,onToggle:toggleId}}/>}
     {!!(showRows(p.release).length+reviewRows.length)&&<><div className="release-batch-caption"><strong>批次放生</strong>{queuedRelease.length>0&&<button type="button" className="audit-link" disabled={!editable} onClick={()=>setSelected(v=>v.filter(id=>!queuedRelease.some(r=>r.id===id)))}>清除選取</button>}</div>{submitBar(queuedRelease,'同步已放生','隻')}{queuedRelease.length>30&&<p className="v2-warning">每批最多 30 隻。</p>}</>}
     {!!p.reviewDone?.length&&<details className="daily-completed"><summary>今日已同步覆核放生 {p.reviewDone.length} 隻</summary>{p.reviewDone.map(r=><div className="strategy-row" key={r.eventId}><SpeciesIcon species={r.species}/><div><strong>{speciesName(r.species)} · {r.label} · #{r.ordinal}</strong><small>已同步 · {dailyTime(r.completedAt)}</small></div><span className="strategy-status">完成</span></div>)}</details>}
-    {!showRows(p.release).length&&!reviewTotal&&<Empty>{(strategy?.afterHatchNeed??p.releaseNeeded)?'目前沒有符合保留規則的候選。':'已達空間目標，暫不放生。'}</Empty>}
+    {!showRows(p.release).length&&!reviewTotal&&!goldReviewTotal&&<Empty>{(strategy?.afterHatchNeed??p.releaseNeeded)?'目前沒有符合保留規則的候選。':'已達空間目標，暫不放生。'}</Empty>}
     {archived(p.release)}
     {!strategy&&p.releaseShortfall>0&&<p className="daily-check-note"><WorkspaceIcon name="info"/><span>仍缺 {p.releaseShortfall} 格空間，暫無足夠安全候選，先延後孵化。</span></p>}
     {customRelease}
