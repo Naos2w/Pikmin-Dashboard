@@ -66,8 +66,12 @@ export function prepareCompact(row,now=new Date().toISOString()){
  assert(timestamp(now)>=timestamp(c.generatedAt),'Clock predates verified cache');
  assert(Array.isArray(c.history)&&c.history.length>0,'Missing cache history');
  const {data,keyFor}=decode(p);
+ // A prior v1 snapshot may predate the approved gold-group tier. Prove it
+ // using either exact current semantics or exact previous semantics, never invent the hash.
+ const matchesCache=plan=>plan&&plan.date===c.date&&accounts.every(id=>plan.accounts[id]?.available)&&planHash(plan)===p.planHash;
  const old=project(data,p.events,c.generatedAt,null,keyFor).dailyPlan;
- assert(old&&old.date===c.date&&accounts.every(id=>old.accounts[id]?.available)&&planHash(old)===p.planHash,'Compact full-plan equivalence failed; do not write');
+ const proof=matchesCache(old)||matchesCache(project(data,p.events,c.generatedAt,null,keyFor,{goldReviewEnabled:false}).dailyPlan);
+ assert(proof,'Compact full-plan equivalence failed; do not write');
  const plan=project(data,p.events,now,null,keyFor).dailyPlan;
  assert(plan&&plan.baseKey===p.baseKey&&plan.revision===revision&&accounts.every(id=>plan.accounts[id]?.available),'Compact current strategy unavailable');
  const summary=summarizePlan(plan);
