@@ -4,7 +4,7 @@ import {collectionProjection,collectionCatalog,normalizeDecorBatch} from './deco
 import {ordinaryReleaseState,normalizeOrdinaryRelease} from './ordinary-release.mjs';
 import {projectSmartAccount,candidateBlock} from '../src/smart-management.mjs';
 import {dailyWindow,dailyAnchor,buildDailyPlan} from './daily-plan.mjs';
-import {eventGroupCount} from './release-policy.mjs';
+import {eventGroupCount,collectionReleasePolicy} from './release-policy.mjs';
 import {activitySeries,activitySeriesForLabel,activeActivitySeries} from '../src/activity-series.mjs';
 import {blankSeedDetails,normalizeSeedAction,applySeedDetails,validateSeedDetails,smartSeedBaseline} from './seed-provenance.mjs';
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, unlinkSync } from 'node:fs';
@@ -63,7 +63,7 @@ function normalizeAction(x,a,marks){
     ...(x.kind==='hatch'?{source:x.source,currentEvent:x.currentEvent}:{}),
     summary:x.kind==='collect'?'取得 · '+name+'花苗':x.kind==='plant'?'種植 · '+name+'花苗':'孵化 · '+colors[x.color]+(x.currentEvent?'（當期活動）':'')+' · '+name+'花苗'};
 }
-function normalizeInventoryRelease(x,state,review){
+function normalizeInventoryRelease(x,state,review,goldReview){
   const a=state.current.accounts[x.account];
   assert(x.confirmed===true,'請確認已在遊戲完成放生。',400);
   assert(Number.isInteger(x.color)&&x.color>=0&&x.color<8&&Number.isInteger(x.quantity)&&x.quantity>0&&x.quantity<=a.counts[x.color],'放生種類或數量不符目前庫存。',409);
@@ -72,7 +72,19 @@ function normalizeInventoryRelease(x,state,review){
   let detail={kind:requested.kind};
   const base=state.current.smartManagement?.accounts?.[x.account],families=state.current.fullCensus?.accounts?.[x.account]?.families;
   const projection=base&&families?projectSmartAccount(base,families,state.seedDetails[x.account],state.smartChanges[x.account],a):null;
-  if(review){
+  if(goldReview){
+    // Gold groups have no verified individual IDs. Re-check the exact living
+    // ordinary group and colour budget against the intermediate batch state.
+    const policy=collectionReleasePolicy(state.data,state.dailyPlan?.date),sp=species[x.color];
+    assert(policy&&policy.minimums&&projection&&!projection.collectionStale&&requested.kind==='ordinary'&&goldReview.species===sp&&goldReview.category===requested.category&&goldReview.series===requested.series&&x.quantity<=goldReview.quantity&&!projection.account.uncertainSpecies?.includes(sp)&&!projection.account.unresolvedGroups?.includes(requested.category+'|'+sp),'金心重複款已變動，請重新核對。',409);
+    const f=projection.families.find(v=>v.species===sp&&v.category===requested.category&&v.series===requested.series);
+    const members=projection.account.roster.filter(r=>r.classification==='ordinary'&&r.species===sp&&r.category===requested.category&&r.series===requested.series&&!r.reason?.includes('可能已放生'));
+    const gold=members.filter(r=>r.goldProgress===true&&r.heartSlots===4);
+    const limit=Math.min(gold.length-1,gold.filter(r=>r.favorite!==true).length);
+    const minimum=Math.max(policy.minimums[x.color],['red','yellow','blue','white','rock'].includes(sp)?policy.elementMinimum:0);
+    assert(f&&members.length===f.ordinary&&members.every(r=>Number.isInteger(r.ordinal))&&f.ordinary>x.quantity&&limit>=x.quantity&&a.counts[x.color]-x.quantity>=minimum,'必須保留至少一隻同款金心、最愛及各色最低配置。',409);
+    detail={kind:'ordinary',category:goldReview.category,series:goldReview.series};
+  }else if(review){
     // This branch is reachable only from a server-resolved current strategy
     // recommendation, never from a client-supplied arbitrary candidate ID.
     const r=projection?.account.roster.find(v=>v.id===review.releaseDetail.candidateId);
@@ -213,6 +225,13 @@ function resolveRecommendation(x,state){
   const a=plan.accounts[x.account],row=[...(a?.release??[]),...(a?.acquire??[])].find(r=>r.id===x.recommendationId);
   assert(a?.available,'此帳號目前需要重新核對。',409);
   if(!row){
+    const goldReview=a.strategy?.goldReview?.find(r=>r.id===x.recommendationId);
+    if(goldReview){
+      assert(x.goldReviewConfirmed===true,'請確認已實際放生非最愛個體，並保留同款金心最高者。',400);
+      const quantity=x.goldReviewQuantity;
+      assert(Number.isInteger(quantity)&&quantity>0&&quantity<=goldReview.quantity,'金心重複款放生數量超過本次推薦。',409);
+      return {action:{account:x.account,kind:'inventoryRelease',color:species.indexOf(goldReview.species),quantity,confirmed:true,releaseDetail:{kind:'ordinary',category:goldReview.category,series:goldReview.series}},goldReview};
+    }
     const review=a.strategy?.review.find(r=>r.id===x.recommendationId&&(r.tier==='check'||r.tier==='conditional'));
     assert(review?.releaseDetail,'此建議已完成、已暫停或需要核對。',409);
     assert(x.reviewConfirmed===true,'請確認已在遊戲核對同一個體、非最愛、無金心，且實際完成放生。',400);
@@ -248,7 +267,7 @@ function transactInternal(d,events,body,now,stateInput,acquisitionState){
   }
   const a=state.current.accounts[x.account];validateAccount(a,d);
   if(x.kind==='release'&&d.lastAttempt?.ordinaryVariantCensus)fail('新版逐款盤點已存在，舊候選索引僅供查閱。',409);
-  const op=x.kind==='decorBatch'?normalizeDecorBatch(x,state):x.kind==='inventoryRelease'?normalizeInventoryRelease(x,state,resolved.review):x.kind==='ordinaryRelease'?normalizeOrdinaryRelease(x,state):normalizeSeedAction(x,['seedIdentify','seedDecorated'].includes(x.kind)?null:normalizeAction(x,a,state.marks[x.account]),state);
+  const op=x.kind==='decorBatch'?normalizeDecorBatch(x,state):x.kind==='inventoryRelease'?normalizeInventoryRelease(x,state,resolved.review,resolved.goldReview):x.kind==='ordinaryRelease'?normalizeOrdinaryRelease(x,state):normalizeSeedAction(x,['seedIdentify','seedDecorated'].includes(x.kind)?null:normalizeAction(x,a,state.marks[x.account]),state);
   if(op.kind==='decorBatch'&&!op.keys.length)return {events,state};
   if(op.kind==='undo'){
     assert(state.latestUndo[op.account]===op.targetId||state.latestDecorUndo[op.account]===op.targetId,'只能復原該帳號最近一筆未復原操作。',409);
@@ -256,7 +275,7 @@ function transactInternal(d,events,body,now,stateInput,acquisitionState){
     return {events,state};
   }
   if(x.kind==='hatch'&&x.eventSeries!==undefined)op.eventSeries=x.eventSeries;
-  const recommendation=requested.kind==='completeRecommendation'?{date:requested.planDate,id:requested.recommendationId,...(resolved.review?{review:true,label:resolved.review.label,ordinal:resolved.review.ordinal}:{})}:undefined;
+  const recommendation=requested.kind==='completeRecommendation'?{date:requested.planDate,id:requested.recommendationId,...(resolved.review?{review:true,label:resolved.review.label,ordinal:resolved.review.ordinal}:resolved.goldReview?{goldReview:true,label:resolved.goldReview.label}:{})}:undefined;
   const next=[...events,{...op,id:body.requestId,baseKey:state.baseKey,at:now,...(recommendation?{recommendation}:{})}];
   const projected=project(d,next,now); // Validate replay and all capacity/underflow constraints before committing.
   return {events:next,state:projected};
@@ -286,6 +305,7 @@ function transactBatch(d,events,body,now,state){
       // no newly appearing candidate can be injected into the batch.
       const initial=actions.map(a=>resolveRecommendation(a,state).action);
       assert(initial.every(a=>a.kind===initial[0].kind),'批次不可混合放生與取得。',400);
+      if(initial[0].kind==='inventoryRelease')assert(initial.reduce((n,a)=>n+a.quantity,0)<=30,'每批最多同步 30 隻放生個體。',400);
     }
     if(['plant','hatch'].includes(actions[0].kind))assert(actions.every(a=>typeof a.seedId==='string')&&new Set(actions.map(a=>a.seedId)).size===actions.length,'請選擇不同的已辨識花苗。',400);
   }
@@ -298,7 +318,10 @@ function transactBatch(d,events,body,now,state){
   const acquisitionState=x.kind==='batch'&&actions.every(a=>a.kind==='completeRecommendation'&&state.dailyPlan?.accounts[x.account]?.acquire.some(r=>r.id===a.recommendationId&&r.status==='pending'))?state:undefined;
   let next=events,live=state;
   for(let i=0;i<actions.length;i++){
-    const out=transactInternal(d,next,{requestId:ids[i],baseKey:live.baseKey,revision:live.revision,action:actions[i]},now,live,acquisitionState);
+    // Pin selected gold groups to the original recommendation (ordering can
+    // change after a release); normalizeInventoryRelease re-checks LIVE counts.
+    const goldState=x.kind==='batch'&&actions[i].kind==='completeRecommendation'&&state.dailyPlan?.accounts[x.account]?.strategy?.goldReview?.some(r=>r.id===actions[i].recommendationId)?state:undefined;
+    const out=transactInternal(d,next,{requestId:ids[i],baseKey:live.baseKey,revision:live.revision,action:actions[i]},now,live,acquisitionState??goldState);
     assert(out.events.length===next.length+1,'批次操作未完整登記。',409);
     next=out.events;live=out.state;
     if(x.kind==='batch')Object.assign(next.at(-1),{batchId:body.requestId,batchSize:actions.length,batchIndex:i+1});
