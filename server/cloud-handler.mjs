@@ -3,11 +3,12 @@ import {createNeonStore} from './neon-store.mjs';
 import {verifierFromEnv} from './cloud-auth.mjs';
 import {deploymentOrigins,checkActionOrigin} from './cloud-origin.mjs';
 
-let pool;
+let pool,neonStore;
 function getStore(){
  if(!process.env.DATABASE_URL)throw Object.assign(new Error('雲端資料庫尚未設定。'),{status:503});
  pool??=new pg.Pool({connectionString:process.env.DATABASE_URL,max:2,idleTimeoutMillis:10000,connectionTimeoutMillis:10000,allowExitOnIdle:true});
- return createNeonStore(pool);
+ // Reuse the bounded content cache for warm invocations of this handler.
+ return neonStore??=createNeonStore(pool);
 }
 let verifier;
 const verify=header=>(verifier??=verifierFromEnv())(header);

@@ -51,3 +51,9 @@ counts 合計必須等於 total；stored 不含 planted；金色及大花苗單�
 - 正式 23:00 排程使用 `scripts/read-compact-daily-snapshot.sql` 與 `scripts/prepare-compact-daily-snapshot.mjs`，固定同一 main SHA，原有依賴清單須另外納入 `src/mutation-queue.mjs`、`src/resolve-recommendation.mjs`（在舊 SHA 尚不存在時不得強行下載）。切換前以 Node 驗證所有本地相對 import 可解析。原有時間、權限、單次 SELECT／條件 UPDATE、700000 bytes 上限及失敗停止策略均不變。
 - 日策略快照仍沿用原 schema，新增 `decorProjectionVersion: 2`；舊快照不供新版即時 API 直接使用。精簡排程以舊飾品投影重算並比對舊快照 hash，成功才依新版投影生成策略；無變更不寫，未知版本、證明不符或競爭寫入則停止。操作事件與盤點一律保留。
 - 上線前記錄舊正式 commit、建置及排程設定；必須有可用的正式登入與最小唯讀檢查。上線失敗時回退應用到原正式 commit，並將排程的新增依賴改回相容的舊清單；不要回滾整份資料庫或刪除已提交事件。舊版不會顯示新版自動活動飾品解鎖，已記錄事件仍保留。
+
+### Neon 傳輸量優化（不需 schema migration）
+- GET、玩家操作、盤點匯入及掃描租約在同一 store 或 pool 的存活期間，使用 `server/neon-read-cache.mjs` 對原始 UTF-8 快照與 ledger 個別做 SHA-256 內容比對；每次仍有一次 SELECT，交易則保留 FOR UPDATE。資料庫只回傳變動的文字欄位與 revision，未變動的欄位回傳 NULL，依該次請求的不可變快取復原。
+- 記憶體快取原始文字最多 32 MiB UTF-8 內容，不存瀏覽器或 CDNs、不跨 pool／程序分享。更新快取必須等 COMMIT 成功；即使同一 revision 有盤點或策略改變亦能辨識。冷啟動、快取超限或外部變動即重新讀取相應欄位。OAuth 仍先驗證、API 回應仍 private/no-store。
+- 掃描 claim/heartbeat/release 仍需各自即時交易。若同一頁的兩次 heartbeat 共用 pool，第二次能省略完整欄位；不同掃描程序首次讀取仍為冷啟動。正式每日策略排程本來即採精簡 SQL，維持不變。
+- 本地 A/B：`node scripts/benchmark-neon-read-cache.mjs`（約 7.75 MB 合成資料，10 次 GET、1 次批次 POST、1 次 GET，比較原始文字回傳 bytes；不包含網路協定開銷，也不代表 Neon 實際用量）。上線前須以 PostgreSQL 整合驗證 SQL 並核對實際 cold/warm 命中率、傳輸量及資料庫 CPU；離線 mock 不足以證明正式運算成本。

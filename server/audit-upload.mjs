@@ -1,4 +1,5 @@
 import {project} from './records.mjs';
+import {createNeonReader,cacheEntry} from './neon-read-cache.mjs';
 const assert=(ok,message,status=400)=>{if(!ok)throw Object.assign(new Error(message),{status})};
 const eight=a=>Array.isArray(a)&&a.length===8&&a.every(n=>Number.isInteger(n)&&n>=0);
 const sum=a=>a.reduce((x,y)=>x+y,0);
@@ -23,19 +24,21 @@ export function prepareAudit(data,events,body){
  const next={...data,snapshots:[...data.snapshots,structuredClone(s)],lastAttempt:{at:s.at,status:'complete',detail:s.note}};
  return {data:next,state:project(next,events)};
 }
+const readers=new WeakMap();
 export async function uploadAudit(pool,body,{apply=false}={}){
+ let reader=readers.get(pool);
+ if(!reader){reader=createNeonReader({notFoundMessage:'尚未匯入雲端資料。',invalidLedgerMessage:'雲端紀錄格式不符。',invalidLedgerStatus:409});readers.set(pool,reader)}
  const c=await pool.connect();
  try{
   await c.query('BEGIN');
-  const {rows}=await c.query('SELECT snapshots_text,operations_text,revision FROM public.pikmin_dashboard_state WHERE singleton=true FOR UPDATE');
-  assert(rows.length===1,'尚未匯入雲端資料。',503);
-  const row=rows[0],d=JSON.parse(row.snapshots_text),l=JSON.parse(row.operations_text);
-  assert(l.version===1&&Array.isArray(l.events)&&Number(row.revision)===l.events.length,'雲端紀錄格式不符。',409);
+  const {data:d,ledger:l,operations}=await reader.read(c,true);
   const next=prepareAudit(d,l.events,body);
   if(apply){
-   const r=await c.query('UPDATE public.pikmin_dashboard_state SET snapshots_text=$1,updated_at=now() WHERE singleton=true AND revision=$2',[JSON.stringify(next.data),body.revision]);
+   const text=JSON.stringify(next.data);
+   const r=await c.query('UPDATE public.pikmin_dashboard_state SET snapshots_text=$1,updated_at=now() WHERE singleton=true AND revision=$2',[text,body.revision]);
    assert(r.rowCount===1,'雲端資料已變更。',409);
    await c.query('COMMIT');
+   reader.remember(cacheEntry(text),operations);
   }else await c.query('ROLLBACK');
   return next.state;
  }catch(e){try{await c.query('ROLLBACK')}catch{}throw e}

@@ -1,5 +1,6 @@
 import {createHash,timingSafeEqual} from 'node:crypto';
 import {project} from './records.mjs';
+import {createNeonReader,cacheEntry} from './neon-read-cache.mjs';
 import {assertArchivedReport,reportHash,MODES} from './scan-core.mjs';
 import {validateRecognitionSummary} from './recognition-summary.mjs';
 import {validateRefinement} from './recognition-refinement.mjs';
@@ -93,20 +94,26 @@ export function scanTransition(data,events,body,now=new Date().toISOString()){
  }else fail('Unsupported scan operation',400);
  return {data:{...data,scanManager:manager},manager,changed:true};
 }
+// Both heartbeats of a page capture share the pool. Keep the cache scoped to
+// that pool; a new scan process starts cold and always verifies its row again.
+const readers=new WeakMap();
 export async function mutateScan(pool,body,{apply=false}={}){
+ let reader=readers.get(pool);
+ if(!reader){reader=createNeonReader({notFoundMessage:'Cloud state not found',invalidLedgerMessage:'Invalid ledger',invalidLedgerStatus:409});readers.set(pool,reader)}
  const c=await pool.connect();
  try{
   await c.query('BEGIN');
-  const {rows}=await c.query('SELECT snapshots_text,operations_text,revision FROM public.pikmin_dashboard_state WHERE singleton=true FOR UPDATE');
-  check(rows.length===1,'Cloud state not found',503);
-  const row=rows[0],d=JSON.parse(row.snapshots_text),ops=JSON.parse(row.operations_text);
-  check(ops.version===1&&Array.isArray(ops.events)&&Number(row.revision)===ops.events.length,'Invalid ledger');
+  const {data:d,ledger:ops,revision,snapshot,operations}=await reader.read(c,true);
   const result=scanTransition(d,ops.events,body);
+  let persisted=snapshot;
   if(apply&&result.changed){
-   const r=await c.query('UPDATE public.pikmin_dashboard_state SET snapshots_text=$1,updated_at=now() WHERE singleton=true AND revision=$2',[JSON.stringify(result.data),row.revision]);
+   const text=JSON.stringify(result.data);
+   const r=await c.query('UPDATE public.pikmin_dashboard_state SET snapshots_text=$1,updated_at=now() WHERE singleton=true AND revision=$2',[text,revision]);
    check(r.rowCount===1,'Concurrent inventory change');
+   persisted=cacheEntry(text);
   }
   await c.query(apply?'COMMIT':'ROLLBACK');
+  if(apply)reader.remember(persisted,operations);
   const lease=result.manager.lease;
   return {mode:apply?'applied':'dry-run',changed:result.changed,lease:lease?Object.fromEntries(Object.entries(lease).filter(([k])=>k!=='tokenHash')):null,offlineReportId:result.manager.offlineValidation?.report?.id??null};
  }catch(e){try{await c.query('ROLLBACK')}catch{}throw e;}finally{c.release();}
