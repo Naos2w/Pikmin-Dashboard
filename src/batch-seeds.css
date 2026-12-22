@@ -34,3 +34,10 @@
 .batch-seeds button:focus-visible,.batch-seeds input:focus-visible,.batch-seeds select:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 @media(max-width:500px){.batch-acquire-row{padding:9px 8px;gap:8px}.batch-series-icon{width:30px;height:30px}.batch-quantity button,.batch-quantity input{width:38px}.batch-hatch-fields{grid-template-columns:1fr}.batch-other-row{align-items:end}.batch-other-row .batch-seed-copy input{font-size:12px}}
 @media(max-width:350px){.batch-acquire-row>.batch-series-icon{display:none}.batch-quantity input{width:35px}.batch-quantity button{width:35px}.batch-tabs button{font-size:12px}.batch-select-bar{flex-wrap:wrap}.batch-select-bar button{width:100%}}
+
+.seed-queue-panel { margin: 12px 0; border: 1px solid var(--border, #c9d4c8); }
+.seed-queue-counts,.seed-queue-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:12px 0; }
+.seed-queue-counts span { border:1px solid var(--border, #c9d4c8); border-radius:8px; padding:6px 10px; }
+.seed-queue-panel details { margin:8px 0; }
+.seed-queue-panel ol { padding-inline-start:24px; line-height:1.7; max-height:14rem; overflow:auto; }
+@media(max-width:600px){ .seed-queue-actions button { flex:1 1 100%; } }

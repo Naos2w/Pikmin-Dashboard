@@ -78,7 +78,7 @@ export function ManualForm({account,seeds,total,capacity,seedCapacity,disabled,o
  const sourceConflict=hatch&&!!selected&&((currentEvent&&CATEGORIES.some(c=>c.id===selected.detail.category))||(!currentEvent&&result==='decorated'&&((CATEGORIES.some(c=>c.id===selected.detail.category)&&selected.detail.category!==actualCategory)||selected.detail.category==='event')));
  const blocked=disabled||!confirmed||(needsColor&&!validColor)||(release?(!Number.isInteger(quantity)||quantity<1||quantity>releaseAvailable||!!candidate&&quantity!==1):(!seeds||available<=0||(hatch&&total>=capacity)||(identify&&!detailValid)||(collect&&!!category&&!detailValid)||!actualValid||sourceConflict));
  const detail:SeedDetailInput={category,series:series.trim()||null,note,knownColor:seedType==='normal'?color:known<0?null:known};
- const label=release?'同步已放生':collect?'同步已取得':plant?'同步已種植':identify?'儲存來源辨識':'同步已孵化';
+ const label=release?'同步已放生':collect?'加入取得清單':plant?'加入種植清單':identify?'加入來源辨識清單':'加入孵化清單';
  function resetSelection(){setSeedId('');setSeries('');setActualSeries('')}
  function submit(){
   if(blocked)return;
