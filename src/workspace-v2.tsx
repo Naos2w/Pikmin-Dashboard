@@ -52,7 +52,7 @@ function ChecklistRow({row,editable,pending,lastUndo,selected,undoBatch,onCheck,
   {canUndo?<UndoButton disabled={!editable||!!pending} label={undoBatch?'復原整批':'復原'} title={(undoBatch?'復原整批 ':'復原 ')+title+'：只修正網站紀錄'} onClick={()=>onUndo(row.eventId!)}/>:row.kind==='acquire'&&row.target.difficulty==='S'&&row.status==='pending'?<span className="v2-badge daily-rare">難取得</span>:null}
  </div>;
 }
-function DailyChecklist({plan,account,editable,lastUndo,latestOperation,pendingAction,onComplete,onUndo,onCollection,onRecord,customRelease,queuedSeedRecommendations=[]}:{plan:DailyPlan;account:AccountId;editable:boolean;lastUndo?:string|null;latestOperation?:RecordEntry;pendingAction:RecordAction|null;onComplete:(a:RecordAction)=>Promise<boolean>;onUndo:(id:string)=>void;onCollection:(mode:CollectionMode,filter?:string)=>void;onRecord:(prefill?:RecordPrefill)=>void;customRelease?:React.ReactNode;queuedSeedRecommendations?:string[]}){
+function DailyChecklist({plan,account,editable,lastUndo,latestOperation,pendingAction,onComplete,onUndo,onCollection,onRecord,customRelease,queuedSeedRecommendations=[],queuedInventoryRecommendations=[]}:{plan:DailyPlan;account:AccountId;editable:boolean;lastUndo?:string|null;latestOperation?:RecordEntry;pendingAction:RecordAction|null;onComplete:(a:RecordAction)=>Promise<boolean>;onUndo:(id:string)=>void;onCollection:(mode:CollectionMode,filter?:string)=>void;onRecord:(prefill?:RecordPrefill)=>void;customRelease?:React.ReactNode;queuedSeedRecommendations?:string[];queuedInventoryRecommendations?:string[]}){
  const p=plan.accounts[account],strategy=p.strategy;
  const reviewTotal=(strategy?.reviewCount??0)+(strategy?.conditionalCount??0),goldReviewTotal=strategy?.goldReviewCount??0;
  const [selected,setSelected]=useState<string[]>([]);
@@ -60,12 +60,12 @@ function DailyChecklist({plan,account,editable,lastUndo,latestOperation,pendingA
  const goldQuantity=(id:string,max:number)=>Math.max(1,Math.min(max,goldQuantities[id]??max));
  const all:ChecklistItem[]=[...p.release,...p.acquire],done=countDone(all),pending=countPending(all)+reviewTotal+goldReviewTotal,paused=all.length-countDone(all)-countPending(all);
  const action=pendingAction?.account===account?pendingAction:null;
- const showRows=(rows:ChecklistItem[])=>rows.filter(r=>r.status==='pending'&&!queuedSeedRecommendations.includes(r.id));
+ const showRows=(rows:ChecklistItem[])=>rows.filter(r=>r.status==='pending'&&!queuedSeedRecommendations.includes(r.id)&&!queuedInventoryRecommendations.includes(r.id));
  const archivedRows=(rows:ChecklistItem[])=>rows.filter(r=>r.status!=='pending');
- const selectedRows=(rows:ChecklistItem[])=>rows.filter(r=>r.status==='pending'&&!queuedSeedRecommendations.includes(r.id)&&selected.includes(r.id));
- const reviewRows=(strategy?.review??[]).filter(r=>r.tier==='check'||r.tier==='conditional');
+ const selectedRows=(rows:ChecklistItem[])=>rows.filter(r=>r.status==='pending'&&!queuedSeedRecommendations.includes(r.id)&&!queuedInventoryRecommendations.includes(r.id)&&selected.includes(r.id));
+ const reviewRows=(strategy?.review??[]).filter(r=>(r.tier==='check'||r.tier==='conditional')&&!queuedInventoryRecommendations.includes(r.id));
  const queuedReview=reviewRows.filter(r=>selected.includes(r.id)).map(r=>({id:r.id,review:true as const}));
- const goldRows=strategy?.goldReview??[];
+ const goldRows=(strategy?.goldReview??[]).filter(r=>!queuedInventoryRecommendations.includes(r.id));
  const queuedGold=goldRows.filter(r=>selected.includes(r.id)).map(r=>({id:r.id,goldQuantity:goldQuantity(r.id,r.quantity)}));
  const queuedRelease=[...selectedRows(p.release),...queuedReview,...queuedGold],queuedAcquire=selectedRows(p.acquire);
  const toggleId=(id:string)=>setSelected(v=>v.includes(id)?v.filter(x=>x!==id):[...v,id]);
@@ -80,20 +80,20 @@ function DailyChecklist({plan,account,editable,lastUndo,latestOperation,pendingA
  const render=(row:ChecklistItem)=><ChecklistRow key={row.id} row={row} editable={editable} selected={row.status==='pending'&&selected.includes(row.id)} pending={pendingFor(row)} lastUndo={lastUndo} undoBatch={(latestOperation?.batchSize??1)>1} onCheck={()=>toggle(row)} onUndo={onUndo}/>;
  const archived=(rows:ChecklistItem[])=>{const list=archivedRows(rows);return list.length?<details className="daily-completed"><summary>已同步 {countDone(list)} 項{list.length>countDone(list)?' · 暫停 '+(list.length-countDone(list))+' 項':''}</summary>{list.map(render)}</details>:null;};
  const reviewPending=(id:string)=>action?.kind==='batch'&&action.actions.some(a=>a.kind==='completeRecommendation'&&a.recommendationId===id&&a.planDate===plan.date);
- const submitBar=(rows:SelectedItem[],label:string,unit:string)=><div className="batch-select-bar"><div><strong>已選取 {selectedQuantity(rows)} {unit}</strong><small>{label==='加入取得清單'?'確認已取得，先加入本地清單':'確認已在遊戲完成，再一次同步'}</small></div><button className="primary-action" disabled={!editable||!rows.length||selectedQuantity(rows)>30} onClick={()=>void complete(rows)}>{label} {selectedQuantity(rows)} {unit}</button></div>;
+ const submitBar=(rows:SelectedItem[],label:string,unit:string)=><div className="batch-select-bar"><div><strong>已選取 {selectedQuantity(rows)} {unit}</strong><small>{'確認已在遊戲完成，先加入本地清單'}</small></div><button className="primary-action" disabled={!editable||!rows.length||selectedQuantity(rows)>30} onClick={()=>void complete(rows)}>{label} {selectedQuantity(rows)} {unit}</button></div>;
  return <section className="daily-checklist" aria-label="每日建議清單">
-  <div className="daily-check-heading"><div><h3>{plan.date.slice(5).replace('-','/')} 行動清單</h3><p>完成遊戲操作後多選，再一次同步。</p></div><span className="daily-check-progress"><strong>{pending}</strong><span> 項可登記</span></span></div>
+  <div className="daily-check-heading"><div><h3>{plan.date.slice(5).replace('-','/')} 行動清單</h3><p>完成遊戲操作後多選，加入待同步清單。</p></div><span className="daily-check-progress"><strong>{pending}</strong><span> 項可登記</span></span></div>
   {latestOperation&&<LatestOperation entry={latestOperation} editable={editable} pending={(action?.kind==='undo'||action?.kind==='undoBatch')&&action.targetId===latestOperation.id} onUndo={onUndo}/>}
   {!p.available?<><p className="notice">收藏基準待核對，暫不產生建議。仍可手動同步已完成的操作。</p>{customRelease}</>:<div className="v2-action-grid daily-check-grid">
    <TaskCard icon="release" title="推薦放生" count={countPending(p.release)+reviewTotal+goldReviewTotal} unit="隻候選" desc="先核對保留者、友好度及非當期加成，再實際放生；完成後才同步。">
     {plan.policy&&<p className="daily-check-note"><WorkspaceIcon name="info"/><span>目前空格 {p.freeSlots??0} / 目標 {plan.policy.freeTarget}{strategy?' · 孵化後需整理 '+strategy.afterHatchNeed+' 隻':''}。</span></p>}
     {!!showRows(p.release).length&&<h4 className="release-review-heading">可勾選同步 · {countPending(p.release)} 隻</h4>}
     {showRows(p.release).map(render)}
-    {strategy&&<ReleaseReviewList s={strategy} selection={{selected:id=>selected.includes(id),pending:reviewPending,editable,onToggle:toggleId,goldQuantity,onGoldQuantity:(id,n)=>{setGoldQuantities(v=>({...v,[id]:n}));setSelected(v=>v.filter(x=>x!==id))}}}/>}
-    {!!(showRows(p.release).length+reviewRows.length+goldRows.length)&&<><div className="release-batch-caption"><strong>批次放生</strong>{queuedRelease.length>0&&<button type="button" className="audit-link" disabled={!editable} onClick={()=>setSelected(v=>v.filter(id=>!queuedRelease.some(r=>r.id===id)))}>清除選取</button>}</div>{submitBar(queuedRelease,'同步已放生','隻')}{selectedQuantity(queuedRelease)>30&&<p className="v2-warning">每批最多 30 隻。</p>}</>}
+    {strategy&&<ReleaseReviewList s={{...strategy,review:strategy.review.filter(r=>!queuedInventoryRecommendations.includes(r.id)),goldReview:goldRows}} selection={{selected:id=>selected.includes(id),pending:reviewPending,editable,onToggle:toggleId,goldQuantity,onGoldQuantity:(id,n)=>{setGoldQuantities(v=>({...v,[id]:n}));setSelected(v=>v.filter(x=>x!==id))}}}/>}
+    {!!(showRows(p.release).length+reviewRows.length+goldRows.length)&&<><div className="release-batch-caption"><strong>批次放生</strong>{queuedRelease.length>0&&<button type="button" className="audit-link" disabled={!editable} onClick={()=>setSelected(v=>v.filter(id=>!queuedRelease.some(r=>r.id===id)))}>清除選取</button>}</div>{submitBar(queuedRelease,'加入放生清單','隻')}{selectedQuantity(queuedRelease)>30&&<p className="v2-warning">每批最多 30 隻。</p>}</>}
     {!!p.reviewDone?.length&&<details className="daily-completed"><summary>今日已同步覆核放生 {p.reviewDone.reduce((n,r)=>n+(r.quantity??1),0)} 隻</summary>{p.reviewDone.map(r=><div className="strategy-row" key={r.eventId}><SpeciesIcon species={r.species}/><div><strong>{speciesName(r.species)} · {r.label}{r.goldReview?' × '+r.quantity:' · #'+r.ordinal}</strong><small>已同步 · {dailyTime(r.completedAt)}</small></div><span className="strategy-status">完成</span></div>)}</details>}
     {!showRows(p.release).length&&!reviewTotal&&!goldReviewTotal&&<Empty>{(strategy?.afterHatchNeed??p.releaseNeeded)?'目前沒有符合保留規則的候選。':'已達空間目標，暫不放生。'}</Empty>}
-    {archived(p.release)}
+    {queuedInventoryRecommendations.length>0&&<p className="notice">{queuedInventoryRecommendations.length} 項推薦放生已加入庫存待同步清單。</p>}{archived(p.release)}
     {!strategy&&p.releaseShortfall>0&&<p className="daily-check-note"><WorkspaceIcon name="info"/><span>仍缺 {p.releaseShortfall} 格空間，暫無足夠安全候選，先延後孵化。</span></p>}
     {customRelease}
    </TaskCard>
@@ -108,14 +108,14 @@ function DailyChecklist({plan,account,editable,lastUndo,latestOperation,pendingA
     <button className="audit-link daily-manual-link" disabled={!editable} onClick={()=>onRecord({kind:'collect'})}>＋ 登記其他花苗</button>
    </TaskCard>
   </div>}
-  <div className="daily-check-help"><WorkspaceIcon name="info"/><p>推薦取得加入花苗待同步清單，放生仍按同步提交。復原只修正網頁紀錄。</p></div>
+  <div className="daily-check-help"><WorkspaceIcon name="info"/><p>推薦取得及放生先加入各自待同步清單，再一次提交。復原只修正網頁紀錄。</p></div>
  </section>;
 }
-export function TodayWorkspace({a,projection,stale,editable,total,capacity,items,plan,account,latestOperation,lastUndo,pendingAction,onComplete,onUndo,onCollection,onRecord,customRelease,queuedSeedRecommendations=[]}:{a:SmartAccount;projection:SmartProjection|null;stale:boolean;editable:boolean;total:number;capacity:number;items:SeedItem[];plan?:DailyPlan|null;account:AccountId;latestOperation?:RecordEntry;lastUndo?:string|null;pendingAction:RecordAction|null;onComplete:(action:RecordAction)=>Promise<boolean>;onUndo:(id:string)=>void;onCollection:(mode:CollectionMode,filter?:string)=>void;onRecord:(prefill?:RecordPrefill)=>void;customRelease?:React.ReactNode;queuedSeedRecommendations?:string[]}){
+export function TodayWorkspace({a,projection,stale,editable,total,capacity,items,plan,account,latestOperation,lastUndo,pendingAction,onComplete,onUndo,onCollection,onRecord,customRelease,queuedSeedRecommendations=[],queuedInventoryRecommendations=[]}:{a:SmartAccount;projection:SmartProjection|null;stale:boolean;editable:boolean;total:number;capacity:number;items:SeedItem[];plan?:DailyPlan|null;account:AccountId;latestOperation?:RecordEntry;lastUndo?:string|null;pendingAction:RecordAction|null;onComplete:(action:RecordAction)=>Promise<boolean>;onUndo:(id:string)=>void;onCollection:(mode:CollectionMode,filter?:string)=>void;onRecord:(prefill?:RecordPrefill)=>void;customRelease?:React.ReactNode;queuedSeedRecommendations?:string[];queuedInventoryRecommendations?:string[]}){
  return <><div className="v2-page-title"><div><h2>帳號管理</h2></div><button className="v2-primary" disabled={!editable} onClick={()=>onRecord()}>種植管理</button></div>
  {!!a.uncertainSpecies?.length&&<p className="notice">{a.uncertainSpecies.map(speciesName).join('、')} 飾品待核對；其他顏色繼續分析。</p>}
  {plan&&<ManagementOverview plan={plan} account={account} capacity={capacity}/> }
- {stale?<section className="panel v2-stale"><h3>資料需要核對</h3><p>庫存仍可查看；暫停未核實的推薦。</p><button className="refresh" onClick={()=>onCollection('roster')}>查看飾品圖鑑</button>{customRelease}</section>:plan?<DailyChecklist key={account+'|'+plan.date+'|'+plan.baseKey+'|'+plan.revision} plan={plan} account={account} editable={editable} lastUndo={lastUndo} latestOperation={latestOperation} pendingAction={pendingAction} onComplete={onComplete} onUndo={onUndo} onCollection={onCollection} onRecord={onRecord} customRelease={customRelease} queuedSeedRecommendations={queuedSeedRecommendations}/>:<p className="notice">每日建議尚未取得，請更新資料。</p>}
+ {stale?<section className="panel v2-stale"><h3>資料需要核對</h3><p>庫存仍可查看；暫停未核實的推薦。</p><button className="refresh" onClick={()=>onCollection('roster')}>查看飾品圖鑑</button>{customRelease}</section>:plan?<DailyChecklist key={account+'|'+plan.date+'|'+plan.baseKey+'|'+plan.revision} plan={plan} account={account} editable={editable} lastUndo={lastUndo} latestOperation={latestOperation} pendingAction={pendingAction} onComplete={onComplete} onUndo={onUndo} onCollection={onCollection} onRecord={onRecord} customRelease={customRelease} queuedSeedRecommendations={queuedSeedRecommendations} queuedInventoryRecommendations={queuedInventoryRecommendations}/>:<p className="notice">每日建議尚未取得，請更新資料。</p>}
  {!stale&&plan?.accounts[account].strategy&&<DailyStrategyPanel plan={plan} account={account} s={plan.accounts[account].strategy!}/>}
  {plan&&<ActivityOverview plan={plan} account={account}/>}
 

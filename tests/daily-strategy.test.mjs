@@ -94,12 +94,13 @@ test('review release selection is live-only, combines with safe selections, and 
  const panels=readFileSync(new URL('../src/daily-strategy.tsx',import.meta.url),'utf8');
  const inventory=readFileSync(new URL('../src/smart-inventory.tsx',import.meta.url),'utf8');
  const card=workspace.slice(workspace.indexOf('<TaskCard icon="release"'),workspace.indexOf('<TaskCard icon="acquire"'));
- assert.match(card,/<ReleaseReviewList s=\{strategy\} selection=/);
+ assert.match(card,/<ReleaseReviewList s=\{\{\.\.\.strategy,review:strategy\.review\.filter\(r=>!queuedInventoryRecommendations\.includes\(r\.id\)\),goldReview:goldRows\}\} selection=/);
+ assert.match(workspace,/!queuedInventoryRecommendations\.includes\(r\.id\)/);
  assert.match(card,/count=\{countPending\(p.release\)\+reviewTotal\+goldReviewTotal\}/);
  assert.match(card,/!showRows\(p.release\).length&&!reviewTotal/);
  assert.match(workspace,/queuedRelease=\[\.\.\.selectedRows\(p.release\),\.\.\.queuedReview,\.\.\.queuedGold\]/);
  assert.match(workspace,/reviewConfirmed:true as const/);assert.match(workspace,/goldReviewConfirmed:true as const,goldReviewQuantity:row.goldQuantity/);assert.match(workspace,/selectedQuantity\(queuedRelease\)>30/);
- assert.match(card,/submitBar\(queuedRelease,'同步已放生','隻'\)/);
+ assert.match(card,/submitBar\(queuedRelease,'加入放生清單','隻'\)/);
  const review=panels.slice(panels.indexOf('export function ReleaseReviewList'),panels.indexOf('export function DailyStrategyPanel'));
  assert.match(review,/第一順位/);
  assert.match(review,/第二順位/);assert.match(review,/第三順位/);assert.match(review,/<GoldReviewRow key=\{r.id\} r=\{r\} selection=\{selection\}/);assert.match(panels,/實際放生數量/);
