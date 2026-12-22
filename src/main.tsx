@@ -18,10 +18,11 @@ import {DecorOverview} from './allocation';
 import {classify,ordinaryTargets,projectDecor,type DecorAccount,type DecorCandidate} from './allocation-model';
 import { ManualForm, RecordHistory, recordTime, type RecordAction, type RecordPrefill, type SyncState } from './manual';
 import {BatchSeedWorkflow} from './batch-seeds';
-import {appendActions,newQueue,prepareCommit,mutationGroupFor,type MutationQueue,type GroupSubmission} from './mutation-queue.mjs';
+import {appendActions,newQueue,prepareCommit,mutationGroupFor,type MutationQueue,type GroupSubmission,type StoredQueue,type UndoQueue} from './mutation-queue.mjs';
 import {readQueues,replaceQueue} from './mutation-queue-store.mjs';
 import {previewSeedQueue,seedRecommendation} from './seed-queue-preview.mjs';
 import {previewInventoryQueue} from './inventory-queue-preview.mjs';
+import {previewDecorQueue} from './decor-queue-preview.mjs';
 
 import {CloudGate,apiFetch,cloudBuild} from './cloud-auth';
 
@@ -56,14 +57,16 @@ function App(){
  const [sync,setSync]=useState<SyncState<Data,Snapshot>|null>(null),[online,setOnline]=useState(false),[busy,setBusy]=useState(false),[feedback,setFeedback]=useState(''),[syncError,setSyncError]=useState('');
  const syncRef=useRef<SyncState<Data,Snapshot>|null>(null), busyRef=useRef(false),seq=useRef(0);
  const [pendingAction,setPendingAction]=useState<RecordAction|null>(null);
- const [queues,setQueues]=useState<MutationQueue[]>([]),[queueReady,setQueueReady]=useState(false);
- const queuesRef=useRef<MutationQueue[]>([]);
+ const [storedQueues,setQueues]=useState<StoredQueue[]>([]),[queueReady,setQueueReady]=useState(false);
+ const queues=storedQueues.filter((q):q is MutationQueue=>q.group!=='undo');
+ const undoQueue=storedQueues.find((q):q is UndoQueue=>q.group==='undo');
+ const queuesRef=useRef<StoredQueue[]>([]);
  async function refreshQueues(){
   try{const list=await readQueues();queuesRef.current=list;setQueues(list);setQueueReady(true);}
   catch(e){setQueueReady(false);setFeedbackKind('error');setFeedback('無法開啟本地待同步清單：'+String(e));}
  }
  useEffect(()=>{void refreshQueues()},[]);
- async function saveQueue(previous:MutationQueue|null,next:MutationQueue|null){
+ async function saveQueue(previous:StoredQueue|null,next:StoredQueue|null){
   await replaceQueue(previous,next);
   const list=queuesRef.current.filter(q=>q.account!==(previous??next)?.account||q.group!==(previous??next)?.group);
   if(next)list.push(next);
@@ -72,11 +75,12 @@ function App(){
  function queueError(e:unknown){setFeedbackKind('error');setFeedback(String(e));}
  async function commitSeedQueue(q:MutationQueue){
   if(busyRef.current||!online||!syncRef.current||date!=='latest')return;
+  if(queuesRef.current.some(other=>other.submission&&other.requestId!==q.requestId)){queueError('請先核對其他尚未確認的提交。');return;}
   busyRef.current=true;setBusy(true);setFeedback('');++seq.current;
   let sent=false;
   try{
    const state=syncRef.current;
-   if(!q.submission){if(q.actions.some(a=>a.kind==='completeRecommendation')&&planExpired)throw new Error('每日推薦已更新，請重新整理。');if(q.group==='inventory')previewInventoryQueue(state,q);else previewSeedQueue(state,q);}
+   if(!q.submission){if(q.actions.some(a=>a.kind==='completeRecommendation')&&planExpired)throw new Error('每日推薦已更新，請重新整理。');if(q.group==='inventory')previewInventoryQueue(state,q);else if(q.group==='decor')previewDecorQueue(state,q);else previewSeedQueue(state,q);}
    const prepared=prepareCommit(q,state);
    if(prepared!==q)await saveQueue(q,prepared);
    sent=true;
@@ -92,7 +96,7 @@ function App(){
    }
    accept(payload);
    await saveQueue(prepared,null);
-   setFeedbackKind('success');setFeedback('已一次同步 '+q.actions.length+' 筆'+(q.group==='inventory'?'庫存':'花苗')+'操作。');
+   setFeedbackKind('success');setFeedback('已一次同步 '+q.actions.length+' 筆'+(q.group==='inventory'?'庫存':q.group==='decor'?'飾品':'花苗')+'操作。');
   }catch(e){queueError(sent?'提交結果尚未確認；已保留原始請求，可安全重新核對：'+String(e):e);await refreshQueues();}
   finally{busyRef.current=false;setBusy(false);}
  }
@@ -107,14 +111,14 @@ function App(){
   const state=syncRef.current;if(!state||!online||busyRef.current||q.submission||q.baseKey!==state.baseKey)return;
   if(!window.confirm('確認已核對新庫存與待同步操作，使用最新版本重新驗證？'))return;
   busyRef.current=true;setBusy(true);
-  try{const next={...q,revision:state.revision};if(q.group==='inventory')previewInventoryQueue(state,next);else previewSeedQueue(state,next);await saveQueue(q,next);setFeedbackKind('success');setFeedback('已核對最新版本，尚未送出。');}
+  try{const next={...q,revision:state.revision};if(q.group==='inventory')previewInventoryQueue(state,next);else if(q.group==='decor')previewDecorQueue(state,next);else previewSeedQueue(state,next);await saveQueue(q,next);setFeedbackKind('success');setFeedback('已核對最新版本，尚未送出。');}
   catch(e){queueError(e);await refreshQueues();}
   finally{busyRef.current=false;setBusy(false);}
  }
  async function undoDraftInventory(q:MutationQueue){
   if(busyRef.current||q.submission||!q.actions.length)return;
   busyRef.current=true;setBusy(true);
-  try{await saveQueue(q,q.actions.length===1?null:{...q,actions:q.actions.slice(0,-1)});setFeedbackKind('success');setFeedback('已移除最後一筆未提交的庫存登記。');}
+  try{await saveQueue(q,q.actions.length===1?null:{...q,actions:q.actions.slice(0,-1)});setFeedbackKind('success');setFeedback('已移除最後一筆未提交的登記。');}
   catch(e){queueError(e);await refreshQueues();}finally{busyRef.current=false;setBusy(false);}
  }
  const [planExpired,setPlanExpired]=useState(false);
@@ -129,18 +133,20 @@ function App(){
  async function submit(action:RecordAction){
   const state=syncRef.current;
   if(busyRef.current||!state||date!=='latest'||!queueReady)return false;
+  if(queuesRef.current.some(q=>q.group==='undo')){queueError('請先核對尚未確認的復原。');return false;}
   const actions=action.kind==='batch'?action.actions:action.kind==='undoBatch'?[]:[action];
   const seed=actions.length>0&&actions.every(a=>mutationGroupFor(a.kind)==='seed'||(a.kind==='completeRecommendation'&&!!seedRecommendation(state,a)));
   const inventory=actions.length>0&&actions.every(a=>mutationGroupFor(a.kind)==='inventory'||(a.kind==='completeRecommendation'&&!seedRecommendation(state,a)));
-  if(seed||inventory){
-   const group=seed?'seed':'inventory';
+  const decor=actions.length>0&&actions.every(a=>mutationGroupFor(a.kind)==='decor');
+  if(seed||inventory||decor){
+   const group=seed?'seed':inventory?'inventory':'decor';
    if(actions.some(a=>a.kind==='completeRecommendation')&&planExpired){queueError('每日推薦已更新，請先重新整理。');return false;}
    busyRef.current=true;setBusy(true);++seq.current;
    try{
-    const previous=queuesRef.current.find(q=>q.account===action.account&&q.group===group)??null;
+    const previous=queuesRef.current.find((q):q is MutationQueue=>q.account===action.account&&q.group===group)??null;
     const draft=previous??newQueue(action.account,group,crypto.randomUUID(),state);
     const next=appendActions(draft,actions);
-    if(group==='inventory')previewInventoryQueue(state,next);else previewSeedQueue(state,next);
+    if(group==='inventory')previewInventoryQueue(state,next);else if(group==='decor')previewDecorQueue(state,next);else previewSeedQueue(state,next);
     prepareCommit(next,state); // Validate limits; do not freeze until user commits.
     await saveQueue(previous,next);
     if(action.kind!=='batch')setRecordEntry(v=>({serial:v.serial+1}));
@@ -149,10 +155,28 @@ function App(){
    finally{busyRef.current=false;setBusy(false);}
   }
   if(queuesRef.current.some(q=>q.actions.length)){queueError('請先提交或清除待同步清單，避免其他寫入造成資料版本衝突。');return false;}
-  if(!online||planExpired)return false;
-  busyRef.current=true;setBusy(true);setPendingAction(action);setFeedback('');++seq.current;
-  try{const res=await apiFetch('./api/action',{method:'POST',headers:{'Content-Type':'application/json','X-Pikmin-Action':'1'},body:JSON.stringify({requestId:crypto.randomUUID(),baseKey:state.baseKey,revision:state.revision,action})});const payload=await res.json();if(!res.ok)throw new Error(payload.error||'HTTP '+res.status);accept(payload);if(action.kind!=='batch'&&action.kind!=='undoBatch')setRecordEntry(v=>({serial:v.serial+1}));setFeedbackKind('success');setFeedback(action.kind==='undoBatch'?'已復原整批網站紀錄。':action.kind==='undo'?'已復原網站紀錄，庫存及建議已重新計算。':action.kind==='batch'?'已一次同步 '+action.actions.length+' 筆操作，庫存與建議已更新。':'已儲存並同步至所有裝置，今日建議已重新計算。');return true;}
-  catch(e){setFeedbackKind('error');setFeedback('未能確認操作：'+String(e)+'。請核對最新紀錄，不要重複登記。');setOnline(false);return false;}
+  if(action.kind!=='undo'&&action.kind!=='undoBatch'){queueError('未支援的功能群組。');return false;}
+  if(!online)return false;
+  const requestId=crypto.randomUUID(),submission={requestId,baseKey:state.baseKey,revision:state.revision,action};
+  const q:UndoQueue={...submission,version:1,group:'undo',account:action.account,actions:[action],submission};
+  return sendUndo(q,true);
+ }
+ async function sendUndo(q:UndoQueue,isNew=false){
+  if(busyRef.current||!online||!syncRef.current||date!=='latest')return false;
+  busyRef.current=true;setBusy(true);setPendingAction(q.submission.action);setFeedback('');++seq.current;
+  let sent=false;
+  try{
+   if(isNew)await saveQueue(null,q);
+   sent=true;
+   const res=await apiFetch('./api/action',{method:'POST',headers:{'Content-Type':'application/json','X-Pikmin-Action':'1'},body:JSON.stringify(q.submission)});
+   const payload=await res.json();
+   if(!res.ok){
+    if([400,409].includes(res.status)&&typeof payload.error==='string'){await saveQueue(q,null);sent=false;}
+    throw new Error(payload.error||'HTTP '+res.status);
+   }
+   accept(payload);await saveQueue(q,null);
+   setFeedbackKind('success');setFeedback(q.submission.action.kind==='undoBatch'?'已復原整批網站紀錄。':'已復原網站紀錄，庫存及建議已重新計算。');return true;
+  }catch(e){queueError(sent?'復原結果尚未確認；已保留原始請求，可安全重新核對：'+String(e):e);await refreshQueues();return false;}
   finally{busyRef.current=false;setBusy(false);setPendingAction(null);}
  }
  async function load(resetDate=false){
@@ -168,7 +192,7 @@ function App(){
  // state; no cloud polling or redundant GET after a write.
  useEffect(()=>{void load();if(cloudBuild)return;const timer=setInterval(()=>{if(document.visibilityState==='visible')void load();},5000);return()=>clearInterval(timer)},[]);
  useEffect(()=>{const due=Date.parse(sync?.dailyPlan?.nextRefreshAt??'');if(!Number.isFinite(due)){setPlanExpired(false);return;}const expire=()=>setPlanExpired(Date.now()>=due);expire();const timer=setTimeout(expire,Math.max(0,due-Date.now()));return()=>clearTimeout(timer)},[sync?.dailyPlan?.nextRefreshAt]);
- if(!data)return <main className="shell"><header><div className="brand"><span className="sprout">✳</span><div><h1>Pikmin Dashboard</h1><p>私人皮克敏管理</p></div></div><ThemeControl/></header><div className="panel">{error?'無法載入紀錄：'+error:'正在讀取紀錄…'} {queues.length>0&&<p>已保留 {queues.reduce((n,q)=>n+q.actions.length,0)} 筆待同步操作；重新連線後即可查看。</p>} {error&&<button onClick={()=>void load(true)}>重新整理</button>}</div></main>;
+ if(!data)return <main className="shell"><header><div className="brand"><span className="sprout">✳</span><div><h1>Pikmin Dashboard</h1><p>私人皮克敏管理</p></div></div><ThemeControl/></header><div className="panel">{error?'無法載入紀錄：'+error:'正在讀取紀錄…'} {storedQueues.length>0&&<p>已保留 {storedQueues.reduce((n,q)=>n+q.actions.length,0)} 筆待同步操作；重新連線後即可查看。</p>} {error&&<button onClick={()=>void load(true)}>重新整理</button>}</div></main>;
  const latest=data.snapshots.at(-1)!;const base=date==='latest'?latest:(data.snapshots.find(s=>(s.at||s.date)===date)||latest);const old=date!=='latest';
  const live=!old&&sync?sync.current:base;const snap=!old&&sync?{...live,accounts:Object.fromEntries(ACCOUNTS.map(x=>[x.id,projectDecor(live.accounts[x.id],sync.marks[x.id])])) as Record<ID,Account>}:live;const a=snap.accounts[account];const decor=classify(a);const prev=data.snapshots[data.snapshots.indexOf(base)-1];
  const census=base.fullCensus?.schema==='full-decor-dashboard-v1'?base.fullCensus:null;
@@ -194,6 +218,11 @@ function App(){
  if(!old&&sync&&inventoryQueue&&!inventoryQueue.submission){try{inventoryPreview=previewInventoryQueue<Data,Snapshot,Account>(sync,inventoryQueue)}catch(e){inventoryError=String(e)}}
  const inventoryEdit=!old&&!!sync&&!busy&&queueReady&&!inventoryQueue?.submission&&!inventoryError;
  const marked=inventoryPreview?.marks??liveMarked;
+ const decorQueue=queues.find(q=>q.account===account&&q.group==='decor');
+ let decorPreview:ReturnType<typeof previewDecorQueue<Data,Snapshot>>|null=null,decorError='';
+ if(!old&&sync&&decorQueue&&!decorQueue.submission){try{decorPreview=previewDecorQueue(sync,decorQueue)}catch(e){decorError=String(e)}}
+ const decorEdit=!old&&!!sync&&!busy&&queueReady&&!decorQueue?.submission&&!decorError;
+ const queuedDecorSeedIds=decorQueue?.actions.flatMap(x=>x.kind==='seedDecorated'?[x.seedId]:[])??[];
  const seedQueue=queues.find(q=>q.account===account&&q.group==='seed');
  let seedPreview:ReturnType<typeof previewSeedQueue<Data,Snapshot,Account>>|null=null,previewError='';
  if(!old&&sync&&seedQueue&&!seedQueue.submission){try{seedPreview=previewSeedQueue<Data,Snapshot,Account>(sync,seedQueue)}catch(e){previewError=String(e)}}
@@ -217,11 +246,12 @@ function App(){
  {!old&&planExpired&&<div className="notice">每日策略已切換，請按「更新資料」取得最新推薦後再登記。</div>}
  {!old&&sync?.strategySnapshot&&tab==='smart'&&!planExpired&&<p className="footnote">{sync.strategySnapshot.source==='saved'?'每日策略快照':'依最新資料即時計算'} · {new Date(sync.strategySnapshot.generatedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})}</p>}
  {error&&<div className="notice">更新失敗：{error}。目前保留上次讀取的資料。</div>}
- {!online&&<p className="notice">{sync?'紀錄服務離線；仍可加入花苗及庫存待同步清單，恢復後再提交。':syncError||'紀錄服務暫時離線，僅可查看資料。'}</p>}
- {!old&&seedQueue&&<section className="panel seed-queue-panel" aria-label="花苗待同步清單">
+ {!online&&<p className="notice">{sync?'紀錄服務離線；仍可加入花苗、庫存及飾品待同步清單，恢復後再提交。':syncError||'紀錄服務暫時離線，僅可查看資料。'}</p>}
+ {!old&&undoQueue&&<section className="panel seed-queue-panel" aria-label="復原結果待確認"><div className="section-heading"><h2>復原結果待確認</h2><p>{ACCOUNTS.find(a=>a.id===undoQueue.account)?.name} · 保留原始復原請求，請先核對以免重複操作。</p></div><button className="primary-action" disabled={busy||!online} onClick={()=>void sendUndo(undoQueue)}>重新核對復原結果</button></section>}
+  {!old&&seedQueue&&<section className="panel seed-queue-panel" aria-label="花苗待同步清單">
   <div className="section-heading"><h2>花苗待同步 · {seedQueue.actions.length} 筆</h2><p>{seedQueue.submission?'已送出，尚待確認結果；重送將使用相同請求。':'已保存在此裝置；以下操作尚未寫入雲端。'}</p></div>
   <div className="seed-queue-counts">{(['collect','plant','hatch','seedIdentify','completeRecommendation'] as const).map(kind=>{const count=seedQueue.actions.filter(x=>x.kind===kind).length;return count>0?<span key={kind}>{{collect:'取得',plant:'種植',hatch:'孵化',seedIdentify:'來源辨識',completeRecommendation:'推薦取得'}[kind]} <b>{count}</b></span>:null})}</div>
-  {seedPreview&&<p className="footnote">預覽：未種植 {seedPreview.stored} 株 · 已種植 {seedPreview.planted} 株 · 皮克敏 {draftAccount.total} 隻</p>}
+  {seedPreview&&<p className="footnote">預覽：未種植 {seedPreview.stored} 株 · 已種植 {seedPreview.planted} 株 · 皮克敏 {draftAccount.total} 隻 · 解鎖飾品 {seedPreview.newKeys.length} 款</p>}
   {previewError&&<p className="notice">{previewError}</p>}
   <details><summary>檢視操作順序</summary><ol>{seedQueue.actions.map((x,i)=><li key={i}>{({collect:'取得',plant:'種植',hatch:'孵化',seedIdentify:'來源辨識',completeRecommendation:'推薦取得'} as Record<string,string>)[x.kind]??x.kind}{'seedType' in x?' · '+({normal:'普通',gold:'金色',large:'大型'}[x.seedType]):''}{'color' in x&&x.color!==undefined?' · '+COLORS[x.color]?.label:''}{'seedDetail' in x&&x.seedDetail?' · '+(x.seedDetail.series||x.seedDetail.category):''}</li>)}</ol></details>
   <div className="seed-queue-actions"><button className="primary-action" disabled={busy||!online||(!seedQueue.submission&&!seedPreview)} onClick={()=>void commitSeedQueue(seedQueue)}>{seedQueue.submission?'重新核對提交結果':'同步全部（'+seedQueue.actions.length+' 筆）'}</button>{!seedQueue.submission&&<><button className="refresh" disabled={busy} onClick={()=>void discardSeedQueue(seedQueue)}>清除待同步</button>{previewError&&sync&&seedQueue.baseKey===sync.baseKey&&<button className="refresh" disabled={busy||!online} onClick={()=>void reviewSeedQueue(seedQueue)}>核對最新版本</button>}</>}</div>
@@ -232,6 +262,13 @@ function App(){
    {inventoryError&&<p className="notice">{inventoryError}</p>}
    <details><summary>檢視操作順序</summary><ol>{inventoryQueue.actions.map((x,i)=><li key={i}>{inventoryPreview?.rows[i]?`${inventoryPreview.rows[i].label} · ${COLORS[inventoryPreview.rows[i].color]?.label} × ${inventoryPreview.rows[i].quantity}`:x.kind==='completeRecommendation'?x.recommendationId:x.kind}</li>)}</ol></details>
    <div className="seed-queue-actions"><button className="primary-action" disabled={busy||!online||(!inventoryQueue.submission&&!inventoryPreview)} onClick={()=>void commitSeedQueue(inventoryQueue)}>{inventoryQueue.submission?'重新核對提交結果':'同步全部（'+inventoryQueue.actions.length+' 筆）'}</button>{!inventoryQueue.submission&&<><button className="refresh" disabled={busy} onClick={()=>void undoDraftInventory(inventoryQueue)}>撤銷最後一筆</button><button className="refresh" disabled={busy} onClick={()=>void discardSeedQueue(inventoryQueue)}>清除待同步</button>{inventoryError&&sync&&inventoryQueue.baseKey===sync.baseKey&&<button className="refresh" disabled={busy||!online} onClick={()=>void reviewSeedQueue(inventoryQueue)}>核對最新版本</button>}</>}</div>
+  </section>}
+  {!old&&decorQueue&&<section className="panel seed-queue-panel" aria-label="飾品待同步清單">
+   <div className="section-heading"><h2>飾品待同步 · {decorQueue.actions.length} 筆</h2><p>{decorQueue.submission?'已送出，尚待確認結果；重送將使用相同請求。':'已保存在此裝置，尚未寫入雲端。'}</p></div>
+   {decorPreview&&<p className="footnote">預覽：新增 {decorPreview.newKeys.length} 款歷史收藏、{queuedDecorSeedIds.length} 隻培養完成登記；不增加皮克敏庫存。</p>}
+   {decorError&&<p className="notice">{decorError}</p>}
+   <details><summary>檢視操作順序</summary><ol>{decorQueue.actions.map((x,i)=><li key={i}>{decorPreview?.rows[i]?.label??(x.kind==='decorBatch'?'批次補登 '+x.keys.length+' 款':'培養完成')}</li>)}</ol></details>
+   <div className="seed-queue-actions"><button className="primary-action" disabled={busy||!online||(!decorQueue.submission&&!decorPreview)} onClick={()=>void commitSeedQueue(decorQueue)}>{decorQueue.submission?'重新核對提交結果':'同步全部（'+decorQueue.actions.length+' 筆）'}</button>{!decorQueue.submission&&<><button className="refresh" disabled={busy} onClick={()=>void undoDraftInventory(decorQueue)}>撤銷最後一筆</button><button className="refresh" disabled={busy} onClick={()=>void discardSeedQueue(decorQueue)}>清除待同步</button>{decorError&&sync&&decorQueue.baseKey===sync.baseKey&&<button className="refresh" disabled={busy||!online} onClick={()=>void reviewSeedQueue(decorQueue)}>核對最新版本</button>}</>}</div>
   </section>}
   {feedback&&<div className={feedbackKind==='success'?'v2-feedback is-success':'notice'} role={feedbackKind==='success'?'status':'alert'}><span>{feedbackKind==='success'&&<WorkspaceIcon name="check"/>}{feedback}</span><button className="v2-dismiss" aria-label="關閉提示" onClick={()=>setFeedback('')}><WorkspaceIcon name="close"/></button></div>}
  {old&&<div className="notice">目前查看原始盤點快照，僅供查閱。 <button className="audit-link" onClick={()=>{setDate('latest');setFeedback('')}}>回到目前狀態</button></div>}
@@ -249,7 +286,7 @@ function App(){
  </>}
  {tab==='smart'&&(smart&&smartCensus?<TodayWorkspace a={smart.accounts[account]} projection={projection} stale={smartStale} editable={editable} total={a.total} capacity={data.capacity} items={seedItems} plan={!old&&online?sync?.dailyPlan:null} account={account} latestOperation={latestOperation} lastUndo={lastUndo} pendingAction={pendingAction} queuedSeedRecommendations={seedQueue?.actions.flatMap(x=>x.kind==='completeRecommendation'?[x.recommendationId]:[])??[]} queuedInventoryRecommendations={inventoryQueue?.actions.flatMap(x=>x.kind==='completeRecommendation'?[x.recommendationId]:[])??[]} onComplete={submit} onUndo={targetId=>{if(targetId===lastUndo)undoLatest()}} onCollection={()=>navigate('decor')} onRecord={openRecord} customRelease={<details className="v3-custom-release" open={recordEntry.prefill?.kind==='inventoryRelease'}><summary>＋ 客製化放生</summary><p className="strategy-note">只登記已在遊戲完成的放生，不會替你操作遊戲。</p><ManualForm releaseOnly key={'release|'+account+'|'+date+'|'+recordEntry.serial} prefill={recordEntry.prefill?.kind==='inventoryRelease'?recordEntry.prefill:{kind:'inventoryRelease'}} account={account} counts={inventoryPreview?.account.counts??a.counts} releaseFamilies={projection&&!projection.collectionStale?projection.families:[]} uncertainSpecies={projection?.account.uncertainSpecies} items={seedItems} seeds={seedlings} total={inventoryPreview?.account.total??a.total} capacity={data.capacity} seedCapacity={data.seedCapacity} disabled={!inventoryEdit} onRecord={action=>void submit(action)}/></details>}/>:<section className="panel"><h2>今天要做什麼</h2><p className="footnote">此快照尚無智慧整理資料。可查看原有收藏或切換至最新盤點。</p><div className="v2-subnav"><button onClick={()=>navigate('decor')}>查看收藏</button><button onClick={()=>setDate('latest')}>回到目前狀態</button></div></section>)}
  {tab==='collection'&&(smart&&smartCensus?<SmartInventory key={smartKey+'|'+collectionEntry.serial} data={smart} census={smartCensus} account={account} capacity={data.capacity} seedCapacity={data.seedCapacity} currentTotal={a.total} stale={smartStale} projection={projection} initialMode={collectionEntry.mode} initialFilter={collectionEntry.filter} collectionOnly onOpenRecord={editable?openRecord:undefined} recordItems={seedItems} preferredSpecies={sync?.dailyPlan?.accounts[account]?.management?.preferred} dailyStrategy={!old&&online&&!smartStale?sync?.dailyPlan?.accounts[account]?.strategy:undefined}/>:<section className="panel"><p>此快照沒有智慧清單，請查看原始圖鑑。</p><button className="refresh" onClick={()=>navigate('decor')}>飾品圖鑑 →</button></section>)}
- {tab==='decor'&&<>{!old&&sync?.decorCollection&&<DecorBatch key={account} account={account} owned={sync.decorCollection[account]} eventCatalog={sync.decorCatalog} holdings={!projection?.rosterChanged?smartCensus?.accounts[account].families:undefined} editable={editable} onRecord={action=>void submit(action)} onUndo={sync.latestDecorUndo?.[account]?()=>void submit({account,kind:'undo',targetId:sync.latestDecorUndo![account]!}):undefined}/>} {smartCensus?<DecorCollectionGrid key={account+'|'+date} census={smartCensus} account={account} historical={old} unreliable={!old&&(!projection||projection.collectionStale)} uncertainSpecies={projection?.account.uncertainSpecies} unresolvedGroups={projection?.account.unresolvedGroups} changes={!old?sync?.smartChanges?.[account]:[]} items={seedItems}/>:<DecorWorkspace key={account+'|'+date} view={audit} account={account}/>}</>}
+ {tab==='decor'&&<>{!old&&sync?.decorCollection&&<DecorBatch key={account} account={account} owned={sync.decorCollection[account]} queued={[...new Set([...(decorPreview?.newKeys??[]),...(seedPreview?.newKeys??[])])]} eventCatalog={sync.decorCatalog} holdings={!projection?.rosterChanged?smartCensus?.accounts[account].families:undefined} editable={decorEdit} onRecord={submit} onUndo={editable&&latestOperation&&['decorBatch','seedDecorated'].includes(latestOperation.kind)?undoLatest:undefined}/>} {smartCensus?<DecorCollectionGrid key={account+'|'+date} census={smartCensus} account={account} historical={old} unreliable={!old&&(!projection||projection.collectionStale)} uncertainSpecies={projection?.account.uncertainSpecies} unresolvedGroups={projection?.account.unresolvedGroups} changes={!old?sync?.smartChanges?.[account]:[]} items={seedItems}/>:<DecorWorkspace key={account+'|'+date} view={audit} account={account}/>}</>}
  {tab==='plan'&&<>
   {smart&&<p className="footnote view-note">可同步取得、種植及拔起，也可登記有來源紀錄的個體取得飾品。</p>}
   <Section title="同步遊戲操作" desc="在遊戲完成操作後加入待同步清單，取得、種植及孵化共用一次提交。">
@@ -257,7 +294,7 @@ function App(){
   <details className="v2-record-extra" open={recordEntry.prefill?.kind==='seedIdentify'}><summary>進階花苗登記</summary><ManualForm hideRelease key={account+'|'+date+'|'+recordEntry.serial} prefill={recordEntry.prefill} account={account} counts={a.counts} releaseFamilies={projection&&!projection.collectionStale?projection.families:[]} uncertainSpecies={projection?.account.uncertainSpecies} items={draftItems} seeds={draftAccount.seedling??seedlings} total={draftAccount.total} capacity={data.capacity} seedCapacity={data.seedCapacity} disabled={!seedEdit} onRecord={action=>void submit(action)}/></details>
   <div className="undo-row"><button className="refresh" disabled={!editable||!lastUndo} onClick={undo}>復原此帳號最近一筆</button>{latestOperation?.batchId&&(latestOperation.batchSize??1)>1&&<button className="refresh" disabled={!editable} onClick={undoLatest}>復原最近一批</button>}</div></Section>
   <Section title="本帳號最近操作"><RecordHistory entries={(sync?.history??[]).filter(e=>e.account===account).slice(0,8)}/><button className="refresh" onClick={()=>navigate('history')}>查看完整紀錄 →</button></Section>
-  <details className="v2-record-extra" open={seedItems.some(x=>x.stage==='hatched'&&x.result?.status==='unadorned'&&!x.identityUncertain)}><summary>花苗履歷與培養完成紀錄</summary><SeedInventory key={account+'|'+date} view={audit} account={account} seeds={seedlings} items={seedItems} editable={editable} onRecord={action=>void submit(action)}/></details>
+  <details className="v2-record-extra" open={seedItems.some(x=>x.stage==='hatched'&&x.result?.status==='unadorned'&&!x.identityUncertain)}><summary>花苗履歷與培養完成紀錄</summary><SeedInventory key={account+'|'+date} view={audit} account={account} seeds={seedlings} items={seedItems} queuedIds={queuedDecorSeedIds} editable={decorEdit} onRecord={action=>void submit(action)}/></details>
   <details className="v2-record-extra"><summary>進階培養缺額與歷史統計</summary>
   {census?<FullCensusInventory key={account+'|'+date} census={census} account={account} initialMode="missing"/>:<CatalogNeeds view={audit} account={account} onOpen={()=>navigate('decor')}/>}
   <div className="plan-grid"><div className="metric"><span>現有庫存</span><strong>{a.total}<small>/{data.capacity}</small></strong></div><div className="metric"><span>尚須孵化（最低）</span><strong>{needs?sum(needs):'—'}<small> 隻</small></strong></div><div className="metric"><span>需再取得（最低）</span><strong>{missing?sum(missing):'—'}<small> 株</small></strong></div></div>

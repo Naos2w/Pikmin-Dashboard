@@ -227,6 +227,7 @@ function transactInternal(d,events,body,now,stateInput,acquisitionState){
   const existing=events.find(e=>e.id===body.requestId);
   if(existing){
     if(body.action?.group!==undefined||existing.batchSignature)assert(existing.batchSignature===createHash('sha256').update(JSON.stringify(body.action)).digest('hex'),'批次識別碼已用於不同操作。',409);
+    if(existing.undoSignature)assert(existing.undoSignature===createHash('sha256').update(JSON.stringify(body.action)).digest('hex'),'復原識別碼已用於不同操作。',409);
     return {events,state};
   }
   assert(body.baseKey===state.baseKey&&body.revision===state.revision,'資料已被其他裝置或新盤點更新，請確認最新數量再操作。',409);
@@ -252,7 +253,7 @@ function transactInternal(d,events,body,now,stateInput,acquisitionState){
   }
   if(x.kind==='hatch'&&x.eventSeries!==undefined)op.eventSeries=x.eventSeries;
   const recommendation=requested.kind==='completeRecommendation'?{date:requested.planDate,id:requested.recommendationId,...(resolved.review?{review:true,label:resolved.review.label,ordinal:resolved.review.ordinal}:resolved.goldReview?{goldReview:true,label:resolved.goldReview.label}:{})}:undefined;
-  const next=[...events,{...op,id:body.requestId,baseKey:state.baseKey,at:now,...(recommendation?{recommendation}:{})}];
+  const next=[...events,{...op,id:body.requestId,baseKey:state.baseKey,at:now,...(recommendation?{recommendation}:{}),...(op.kind==='undo'?{undoSignature:createHash('sha256').update(JSON.stringify(requested)).digest('hex')}:{})}];
   const projected=project(d,next,now); // Validate replay and all capacity/underflow constraints before committing.
   return {events:next,state:projected};
 }
@@ -314,7 +315,7 @@ function transactBatch(d,events,body,now,state){
     assert(out.events.length===next.length+1,'批次操作未完整登記。',409);
     next=out.events;live=out.state;
     if(x.kind==='batch')Object.assign(next.at(-1),{batchId:body.requestId,batchSize:actions.length,batchIndex:i+1,...(x.group!==undefined?{batchGroup:x.group,...(i===0?{batchSignature:createHash('sha256').update(JSON.stringify(x)).digest('hex')}:{})}:{})});
-    else next.at(-1).undoBatchId=body.requestId;
+    else {next.at(-1).undoBatchId=body.requestId;if(i===0)next.at(-1).undoSignature=createHash('sha256').update(JSON.stringify(x)).digest('hex');}
   }
   return {events:next,state:project(d,next,now)};
 }

@@ -6,6 +6,7 @@ const DECEMBER_2026=[
  {id:'ornament2025',label:'2025裝飾',category:'holiday',colors:[0,1,2,3,4,5,6,7],start:'2026-12-01',end:'2026-12-31'},
  {id:'ballOrnament',label:'裝飾球',category:'holiday',colors:[0,1,2,3,4,5,6],start:'2026-12-01',end:'2026-12-31'}
 ];
+export const knownActivitySeries=()=>DECEMBER_2026.map(s=>({...s,colors:[...s.colors]}));
 export const activitySeries=id=>DECEMBER_2026.find(s=>s.id===id)??null;
 export function activitySeriesForLabel(label){
  if(typeof label!=='string')return null;

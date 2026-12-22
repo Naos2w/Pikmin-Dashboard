@@ -1,5 +1,6 @@
 import {normalizeSeedAction,applySeedDetails,validateSeedDetails} from '../server/seed-provenance.mjs';
 import {eventIdFor} from './mutation-queue.mjs';
+import {decorUnlockKeys} from '../server/decor-collection.mjs';
 import {activitySeries,activitySeriesForLabel,activeActivitySeries} from './activity-series.mjs';
 const species=['red','yellow','blue','purple','white','winged','rock','ice'];
 const check=(v,m)=>{if(!v)throw new Error(m)};
@@ -15,7 +16,7 @@ export function previewSeedQueue(state,q,now=new Date().toISOString()){
  check(!q.submission,'已送出的佇列需先確認提交結果。');
  const account=structuredClone(state.current.accounts[q.account]),items=structuredClone(state.seedDetails?.[q.account]??[]);
  check(account.seedling,'沒有完整的花苗盤點。');
- const f=account.seedling, seen=new Set();
+ const f=account.seedling, seen=new Set(),owned=new Set(state.decorCollection?.[q.account]??[]),newKeys=new Set();
  const adjust=(type,color,stage,delta)=>{
   const field=type==='gold'?(stage==='stored'?'gold':'plantedGold'):(stage==='stored'?'large':'plantedLarge');
   if(type==='normal'){check(Number.isInteger(color)&&color>=0&&color<8&&Number.isInteger(f[stage][color]+delta)&&f[stage][color]+delta>=0,'花苗種類或數量不符。');f[stage][color]+=delta;}
@@ -39,6 +40,7 @@ export function previewSeedQueue(state,q,now=new Date().toISOString()){
   const op=normalizeSeedAction(x,{...x,summary:''},{seedDetails:{[q.account]:items}});
   Object.assign(op,{id:eventIdFor(q.requestId,index),at:now});
   applySeedDetails(account,items,op);
+  for(const k of decorUnlockKeys(op))if(!owned.has(k))newKeys.add(k);
   if(x.kind==='collect')adjust(x.seedType,x.color,'stored',1);
   if(x.kind==='plant'){adjust(x.seedType,x.color,'stored',-1);adjust(x.seedType,x.color,'planted',1);}
   if(x.kind==='hatch'){adjust(x.seedType,x.color,x.source,-1);account.counts[x.color]++;account.total++;if(x.currentEvent){account.currentEventMinimum??=Array(8).fill(0);account.currentEventMinimum[x.color]++;}}
@@ -46,5 +48,5 @@ export function previewSeedQueue(state,q,now=new Date().toISOString()){
   check(account.total<=state.data.capacity,'皮克敏容量不足。');
   validateSeedDetails(account,items);
  }
- return {account,items,stored:total(f.stored)+f.gold+f.large,planted:total(f.planted)+(f.plantedGold??0)+(f.plantedLarge??0)};
+ return {account,items,newKeys:[...newKeys],stored:total(f.stored)+f.gold+f.large,planted:total(f.planted)+(f.plantedGold??0)+(f.plantedLarge??0)};
 }

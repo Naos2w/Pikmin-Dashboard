@@ -1,10 +1,18 @@
 import {CATALOG} from '../src/decor-catalog.mjs';
+import {activitySeries,knownActivitySeries} from '../src/activity-series.mjs';
 const ids=['main','c1','c2'];
 const species=['red','yellow','blue','purple','white','winged','rock','ice'];
 export const decorKey=v=>[v.category,v.series,v.species].join('|');
-const catalog=new Set(CATALOG.map(decorKey));
+export function decorUnlockKeys(e){
+ if(e.kind==='decorBatch')return e.keys;
+ if(e.kind==='hatch'&&e.eventSeries){const s=activitySeries(e.eventSeries);return s?.colors.includes(e.color)?[decorKey({category:s.category,series:s.id,species:species[e.color]})]:[];}
+ if(['hatch','seedDecorated'].includes(e.kind)&&e.decorResult?.status==='decorated')return [decorKey({...e.decorResult,species:species[e.color]})];
+ return [];
+}
 export function collectionCatalog(data){
  const variants=new Map(CATALOG.map(v=>[decorKey(v),v]));
+ // Known activity variants are catalog options, not evidence of ownership.
+ for(const s of knownActivitySeries())for(const color of s.colors){const v={category:s.category,series:s.id,species:species[color],name:s.label,kind:'event'};variants.set(decorKey(v),v); }
  for(const s of data.snapshots)for(const id of ids)for(const v of s.fullCensus?.accounts?.[id]?.eventVariants??[]){
   if(v.count>0&&species.includes(v.species)&&typeof v.category==='string'&&typeof v.series==='string'&&!variants.has(decorKey(v)))variants.set(decorKey(v),{category:v.category,series:v.series,species:v.species,name:v.series,kind:'event'});
  }
@@ -21,9 +29,7 @@ export function collectionProjection(data,events){
  const undone=new Set(events.filter(e=>e.kind==='undo').map(e=>e.targetId));
  for(const e of events){
   if(undone.has(e.id))continue;
-  if(e.kind==='decorBatch')for(const k of e.keys)add(e.account,k);
-  if(e.kind==='hatch'&&e.decorResult?.status==='decorated')add(e.account,decorKey({...e.decorResult,species:species[e.color]}));
-  if(e.kind==='seedDecorated'&&e.decorResult?.status==='decorated')add(e.account,decorKey({...e.decorResult,species:species[e.color]}));
+  for(const k of decorUnlockKeys(e))add(e.account,k);
  }
  return Object.fromEntries(ids.map(id=>[id,[...sets[id]].sort()]));
 }
