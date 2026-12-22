@@ -190,7 +190,7 @@ function carriedEvents(d,base,events,keyFor=baseKey){
   assert([...chains.values()].every(x=>x.stage==='hatched'),'跨盤點花苗仍有未確認操作。',409);
   return later;
 }
-function projectCore(d,events,before=Infinity,keyFor=baseKey){
+function projectCore(d,events,before=Infinity,keyFor=baseKey,legacyDecor=false){
   assert(d.schemaVersion===1&&Array.isArray(d.snapshots)&&d.snapshots.length,'盤點資料格式不符。',500);
   const base=d.snapshots.at(-1), key=keyFor(base), current=structuredClone(base);
   const marks={main:[],c1:[],c2:[]};
@@ -206,18 +206,18 @@ function projectCore(d,events,before=Infinity,keyFor=baseKey){
   const visibleData={...d,snapshots:d.snapshots.filter(s=>before===Infinity||Date.parse(s.at||s.date)<=before)};
   const allUndone=new Set(visibleEvents.filter(e=>e.kind==='undo').map(e=>e.targetId));
   const latestDecorUndo=Object.fromEntries(accountIds.map(id=>[id,visibleEvents.findLast(e=>e.account===id&&e.kind==='decorBatch'&&!allUndone.has(e.id))?.id??null]));
-  return {latestDecorUndo,decorCatalog:collectionCatalog(visibleData).filter(v=>v.kind==='event'),decorCollection:collectionProjection(visibleData,visibleEvents),baseKey:key,revision:events.length,data:publicData,current,marks,seedDetails,smartChanges:Object.fromEntries(accountIds.map(id=>[id,active.filter(e=>e.account===id).map(e=>({id:e.id,kind:e.kind,color:e.color,seedId:e.seedId,decorResult:e.decorResult,currentEvent:e.currentEvent,hatchRecordId:e.hatchRecordId,eventSeries:e.eventSeries,quantity:e.quantity,releaseDetail:e.releaseDetail}))])),activeIds:active.map(e=>e.id),ordinaryRelease:before===Infinity?ordinaryReleaseState(d,events,current,key):null,
+  return {latestDecorUndo,decorCatalog:collectionCatalog(visibleData,{legacy:legacyDecor}).filter(v=>v.kind==='event'),decorCollection:collectionProjection(visibleData,visibleEvents,{legacy:legacyDecor}),baseKey:key,revision:events.length,data:publicData,current,marks,seedDetails,smartChanges:Object.fromEntries(accountIds.map(id=>[id,active.filter(e=>e.account===id).map(e=>({id:e.id,kind:e.kind,color:e.color,seedId:e.seedId,decorResult:e.decorResult,currentEvent:e.currentEvent,hatchRecordId:e.hatchRecordId,eventSeries:e.eventSeries,quantity:e.quantity,releaseDetail:e.releaseDetail}))])),activeIds:active.map(e=>e.id),ordinaryRelease:before===Infinity?ordinaryReleaseState(d,events,current,key):null,
     latestUndo:Object.fromEntries(accountIds.map(id=>[id,active.findLast(e=>e.account===id)?.id??null])),
     history:events.slice(-300).reverse().map(e=>({...e,archived:e.baseKey!==key&&!carryIds.has(e.id),undone:undone.has(e.id)}))};
 }
-export function project(d,events,now=new Date().toISOString(),cachedPlan=null,keyFor=baseKey,{goldReviewEnabled=true}={}){
-  const state=projectCore(d,events,Infinity,keyFor);
+export function project(d,events,now=new Date().toISOString(),cachedPlan=null,keyFor=baseKey,{goldReviewEnabled=true,legacyDecor=false}={}){
+  const state=projectCore(d,events,Infinity,keyFor,legacyDecor);
   const base=d.snapshots.at(-1);
   if(base.smartManagement?.schema!=='smart-inventory-v1'||base.fullCensus?.schema!=='full-decor-dashboard-v1')return state;
   const window=dailyWindow(now),anchor=dailyAnchor(base,window,now);
   // Only the server-side store supplies a source-verified cached plan.
   if(cachedPlan?.schema==='daily-plan-v1'&&cachedPlan.baseKey===state.baseKey&&cachedPlan.revision===state.revision&&cachedPlan.date===window.date&&cachedPlan.anchorAt===new Date(anchor).toISOString()&&accountIds.every(id=>cachedPlan.accounts?.[id]))return {...state,dailyPlan:cachedPlan};
-  const atCutoff=projectCore(d,events,anchor,keyFor);
+  const atCutoff=projectCore(d,events,anchor,keyFor,legacyDecor);
   return {...state,dailyPlan:buildDailyPlan({data:d,atCutoff,current:state,events,window,anchor,now,goldReviewEnabled})};
 }
 

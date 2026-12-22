@@ -45,4 +45,9 @@ counts 合計必須等於 total；stored 不含 planted；金色及大花苗單�
 - 已確認普通飾品或明確活動系列的孵化，於花苗交易同時更新歷史圖鑑；尚未確認的款式不猜測。手動歷史補登不增加庫存，放生不清除歷史收藏。
 - 跨功能／帳號的提交會更新全域 revision；其餘草稿保留，必須核對最新版本才能提交。新版盤點造成 baseKey 改變時，需清除並重新登記，不自動套用。離線時可使用已載入的基準暫存；重新載入離線頁面後仍保留清單，但須取得基準才可編輯。
 - 其他寫入入口：完整盤點匯入已以三帳號快照一次 UPDATE；每日策略以三帳號同一份快照一次條件 UPDATE（無變更不寫）；掃描報告以完整證據包一次 UPDATE 並驗證依賴，租約 claim/heartbeat/release 需即時獨立寫入，不能延遲至批次提交。這些管理入口不混入玩家操作群組。
-- 離線驗證：`npm test`、`npm run build`、`npm run build:cloud`；本地模擬互動可執行 `node tests/seed-queue-preview-server.mjs`，僅使用合成資料及 loopback 8796，不接 Neon。正式登入、實際資料相容性、排程首次運作與最終視覺審查須另驗收，未完成前不推 main、不部署。
+- 離線驗證：`npm test`、`npm run build`、`npm run build:cloud`；本地模擬互動可執行 `node tests/seed-queue-preview-server.mjs`，僅使用合成資料及 loopback 8796，不接 Neon。正式登入、最新實際資料相容性、排程首次運作與最終視覺審查須另驗收，未完成前不推 main、不部署。
+
+### 部署切換檢查
+- 正式 23:00 排程使用 `scripts/read-compact-daily-snapshot.sql` 與 `scripts/prepare-compact-daily-snapshot.mjs`，固定同一 main SHA，原有依賴清單須另外納入 `src/mutation-queue.mjs`、`src/resolve-recommendation.mjs`（在舊 SHA 尚不存在時不得強行下載）。切換前以 Node 驗證所有本地相對 import 可解析。原有時間、權限、單次 SELECT／條件 UPDATE、700000 bytes 上限及失敗停止策略均不變。
+- 日策略快照仍沿用原 schema，新增 `decorProjectionVersion: 2`；舊快照不供新版即時 API 直接使用。精簡排程以舊飾品投影重算並比對舊快照 hash，成功才依新版投影生成策略；無變更不寫，未知版本、證明不符或競爭寫入則停止。操作事件與盤點一律保留。
+- 上線前記錄舊正式 commit、建置及排程設定；必須有可用的正式登入與最小唯讀檢查。上線失敗時回退應用到原正式 commit，並將排程的新增依賴改回相容的舊清單；不要回滾整份資料庫或刪除已提交事件。舊版不會顯示新版自動活動飾品解鎖，已記錄事件仍保留。

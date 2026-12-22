@@ -9,17 +9,17 @@ export function decorUnlockKeys(e){
  if(['hatch','seedDecorated'].includes(e.kind)&&e.decorResult?.status==='decorated')return [decorKey({...e.decorResult,species:species[e.color]})];
  return [];
 }
-export function collectionCatalog(data){
+export function collectionCatalog(data,{legacy=false}={}){
  const variants=new Map(CATALOG.map(v=>[decorKey(v),v]));
  // Known activity variants are catalog options, not evidence of ownership.
- for(const s of knownActivitySeries())for(const color of s.colors){const v={category:s.category,series:s.id,species:species[color],name:s.label,kind:'event'};variants.set(decorKey(v),v); }
+ if(!legacy)for(const s of knownActivitySeries())for(const color of s.colors){const v={category:s.category,series:s.id,species:species[color],name:s.label,kind:'event'};variants.set(decorKey(v),v); }
  for(const s of data.snapshots)for(const id of ids)for(const v of s.fullCensus?.accounts?.[id]?.eventVariants??[]){
   if(v.count>0&&species.includes(v.species)&&typeof v.category==='string'&&typeof v.series==='string'&&!variants.has(decorKey(v)))variants.set(decorKey(v),{category:v.category,series:v.series,species:v.species,name:v.series,kind:'event'});
  }
  return [...variants.values()];
 }
-export function collectionProjection(data,events){
- const catalog=new Set(collectionCatalog(data).map(decorKey));
+export function collectionProjection(data,events,{legacy=false}={}){
+ const catalog=new Set(collectionCatalog(data,{legacy}).map(decorKey));
  const sets=Object.fromEntries(ids.map(id=>[id,new Set()]));
  const add=(id,k)=>{if(sets[id]&&catalog.has(k))sets[id].add(k)};
  for(const s of data.snapshots)for(const id of ids){
@@ -29,7 +29,8 @@ export function collectionProjection(data,events){
  const undone=new Set(events.filter(e=>e.kind==='undo').map(e=>e.targetId));
  for(const e of events){
   if(undone.has(e.id))continue;
-  for(const k of decorUnlockKeys(e))add(e.account,k);
+  const keys=legacy?(e.kind==='decorBatch'?e.keys:['hatch','seedDecorated'].includes(e.kind)&&e.decorResult?.status==='decorated'?[decorKey({...e.decorResult,species:species[e.color]})]:[]):decorUnlockKeys(e);
+  for(const k of keys)add(e.account,k);
  }
  return Object.fromEntries(ids.map(id=>[id,[...sets[id]].sort()]));
 }

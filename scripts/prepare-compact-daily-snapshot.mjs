@@ -6,7 +6,7 @@ import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';
 import {project} from '../server/records.mjs';
-import {summarizePlan} from '../server/daily-snapshot.mjs';
+import {summarizePlan,DECOR_PROJECTION_VERSION} from '../server/daily-snapshot.mjs';
 const accounts=['main','c1','c2'];
 const maxBytes=700000;
 const assert=(ok,reason)=>{if(!ok)throw Error(reason)};
@@ -69,8 +69,10 @@ export function prepareCompact(row,now=new Date().toISOString()){
  // A prior v1 snapshot may predate the approved gold-group tier. Prove it
  // using either exact current semantics or exact previous semantics, never invent the hash.
  const matchesCache=plan=>plan&&plan.date===c.date&&accounts.every(id=>plan.accounts[id]?.available)&&planHash(plan)===p.planHash;
- const old=project(data,p.events,c.generatedAt,null,keyFor).dailyPlan;
- const proof=matchesCache(old)||matchesCache(project(data,p.events,c.generatedAt,null,keyFor,{goldReviewEnabled:false}).dailyPlan);
+ assert(c.decorProjectionVersion==null||c.decorProjectionVersion===DECOR_PROJECTION_VERSION,'Unknown decor projection version');
+ const legacyDecor=c.decorProjectionVersion==null;
+ const old=project(data,p.events,c.generatedAt,null,keyFor,{legacyDecor}).dailyPlan;
+ const proof=matchesCache(old)||matchesCache(project(data,p.events,c.generatedAt,null,keyFor,{goldReviewEnabled:false,legacyDecor}).dailyPlan);
  assert(proof,'Compact full-plan equivalence failed; do not write');
  const plan=project(data,p.events,now,null,keyFor).dailyPlan;
  assert(plan&&plan.baseKey===p.baseKey&&plan.revision===revision&&accounts.every(id=>plan.accounts[id]?.available),'Compact current strategy unavailable');
@@ -78,7 +80,7 @@ export function prepareCompact(row,now=new Date().toISOString()){
  if(planHash(plan)===p.planHash)return {status:'unchanged',date:plan.date,revision,generatedAt:c.generatedAt,summary,bytes:Number(row.bytes)};
  const generatedAt=new Date(now).toISOString(),entry={date:plan.date,generatedAt,revision,accounts:summary};
  const history=[...c.history.filter(x=>x.date!==entry.date),entry].sort((a,b)=>a.date.localeCompare(b.date)).slice(-14);
- const snapshot={schema:c.schema,sourceHash:p.sourceHash,generatedAt,plan,history};
+ const snapshot={schema:c.schema,decorProjectionVersion:DECOR_PROJECTION_VERSION,sourceHash:p.sourceHash,generatedAt,plan,history};
  const json=JSON.stringify(snapshot);
  let tag='$pikmin_compact$';while(json.includes(tag))tag=tag.slice(0,-1)+'x$';
  // Replace only the daily strategy value. json_each/json_object_agg (not

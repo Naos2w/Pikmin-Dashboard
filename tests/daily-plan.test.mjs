@@ -66,7 +66,7 @@ function compactFixture(d,ledger){
  const {snapshots,...root}=d,{smartManagement,fullCensus,...latest}=s;
  return {revision:ledger.events.length,row_version:'123',bytes:1000,payload:{root,latest,census:fullCensus,smart,history:historical,
   previous_at:prior?(prior.at||prior.date):null,prevKey:key(prior),baseKey:key(s),events:ledger.events,ledgerVersion:1,
-  cache:{schema:saved.schema,date:saved.plan.date,generatedAt:saved.generatedAt,baseKey:saved.plan.baseKey,planRevision:saved.plan.revision,sourceHash:saved.sourceHash,history:saved.history},
+  cache:{decorProjectionVersion:saved.decorProjectionVersion,schema:saved.schema,date:saved.plan.date,generatedAt:saved.generatedAt,baseKey:saved.plan.baseKey,planRevision:saved.plan.revision,sourceHash:saved.sourceHash,history:saved.history},
   sourceHash:saved.sourceHash,planHash:planHash(saved.plan)}};
 }
 test('compact connector proof matches the original full plan and only replaces strategy across the cutoff',()=>{
@@ -80,6 +80,7 @@ test('compact connector proof matches the original full plan and only replaces s
  assert.match(out.sql,/WHERE singleton=true AND revision=0 AND xmin::text='123' RETURNING revision$/);
  const saved=JSON.parse(out.sql.split('$pikmin_compact$')[1]);
  assert.equal(saved.sourceHash,ledger.dailyStrategySnapshot.sourceHash);
+ assert.equal(saved.decorProjectionVersion,2);
  assert.deepEqual(saved.plan,JSON.parse(JSON.stringify(plan(d,[],t('23:00')))));
  assert.ok(readSnapshot(d,{...ledger,dailyStrategySnapshot:saved},t('23:01')));
  assert.throws(()=>prepareCompact({...row,payload:{...row.payload,cache:{...row.payload.cache,sourceHash:'0'.repeat(64)}}},now),/Source\/cache proof/);
@@ -88,6 +89,25 @@ test('compact connector proof matches the original full plan and only replaces s
  assert.throws(()=>prepareCompact({...row,payload:{...row.payload,planHash:'0'.repeat(64)}},now),/equivalence failed/);
 });
 
+test('legacy decor cache is never served by the new projection but can be proven and migrated by compact sync',()=>{
+ const d=fixture(),now=t('10:00');
+ const events=[{id:'old-event-hatch-001',account:'main',kind:'hatch',color:0,eventSeries:'handbell',baseKey:'archived',at:'2026-12-01T10:00:00+08:00'}];
+ const old=project(d,events,now,null,undefined,{legacyDecor:true}),current=project(d,events,now);
+ assert.ok(!old.decorCollection.main.includes('holiday|handbell|red'));
+ assert.ok(current.decorCollection.main.includes('holiday|handbell|red'));
+ const ledger=saveSnapshot(d,{version:1,events},old.dailyPlan,now);
+ delete ledger.dailyStrategySnapshot.decorProjectionVersion;
+ assert.equal(readSnapshot(d,ledger,now),null);
+ const row=compactFixture(d,ledger);
+ const out=prepareCompact(row,t('23:00'));
+ assert.equal(out.status,'ready');
+ const next=JSON.parse(out.sql.split('$pikmin_compact$')[1]);
+ assert.equal(next.decorProjectionVersion,2);
+ assert.deepEqual(next.plan,JSON.parse(JSON.stringify(project(d,events,t('23:00')).dailyPlan)));
+ assert.ok(readSnapshot(d,{...ledger,dailyStrategySnapshot:next},t('23:01')));
+ const bad=structuredClone(row);bad.payload.cache.decorProjectionVersion=99;
+ assert.throws(()=>prepareCompact(bad,now),/Unknown decor projection version/);
+});
 test('cloud snapshot GET reuses cached plan; batch action writes updated strategy and ledger together with no extra write',async()=>{
  const d=fixture(),now=new Date().toISOString(),ledger={version:1,events:[]};
  const initial=saveSnapshot(d,ledger,project(d,[],now).dailyPlan,now);

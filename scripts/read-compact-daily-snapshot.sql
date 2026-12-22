@@ -39,7 +39,7 @@ WITH s AS (
  'history',(SELECT jsonb_agg(jsonb_build_array(account,kind,category,series,species,first_at)) FROM h),
  'previous_at',coalesce(previous->>'at',previous->>'date'),
  'events',o->'events','ledgerVersion',o->'version',
- 'cache',jsonb_build_object('schema',o->'dailyStrategySnapshot'->>'schema','date',o->'dailyStrategySnapshot'->'plan'->>'date','generatedAt',o->'dailyStrategySnapshot'->>'generatedAt','baseKey',o->'dailyStrategySnapshot'->'plan'->>'baseKey','planRevision',o->'dailyStrategySnapshot'->'plan'->>'revision','sourceHash',o->'dailyStrategySnapshot'->>'sourceHash','history',o->'dailyStrategySnapshot'->'history'),
+ 'cache',jsonb_build_object('decorProjectionVersion',o->'dailyStrategySnapshot'->'decorProjectionVersion','schema',o->'dailyStrategySnapshot'->>'schema','date',o->'dailyStrategySnapshot'->'plan'->>'date','generatedAt',o->'dailyStrategySnapshot'->>'generatedAt','baseKey',o->'dailyStrategySnapshot'->'plan'->>'baseKey','planRevision',o->'dailyStrategySnapshot'->'plan'->>'revision','sourceHash',o->'dailyStrategySnapshot'->>'sourceHash','history',o->'dailyStrategySnapshot'->'history'),
  'sourceHash',encode(sha256(convert_to(regexp_replace(snapshots_text,'("(?:[^"\\]|\\.)*")|[[:space:]]+','\1','g'),'UTF8')||decode('00','hex')||convert_to(regexp_replace((o->'events')::text,'("(?:[^"\\]|\\.)*")|[[:space:]]+','\1','g'),'UTF8')),'hex'),
  'baseKey',coalesce(latest->>'at',latest->>'date')||':'||left(encode(sha256(convert_to(regexp_replace(latest::text,'("(?:[^"\\]|\\.)*")|[[:space:]]+','\1','g'),'UTF8')),'hex'),16),
  'prevKey',coalesce(previous->>'at',previous->>'date')||':'||left(encode(sha256(convert_to(regexp_replace(previous::text,'("(?:[^"\\]|\\.)*")|[[:space:]]+','\1','g'),'UTF8')),'hex'),16),
