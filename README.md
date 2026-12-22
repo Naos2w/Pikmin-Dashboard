@@ -56,4 +56,4 @@ counts 合計必須等於 total；stored 不含 planted；金色及大花苗單�
 - GET、玩家操作、盤點匯入及掃描租約在同一 store 或 pool 的存活期間，使用 `server/neon-read-cache.mjs` 對原始 UTF-8 快照與 ledger 個別做 SHA-256 內容比對；每次仍有一次 SELECT，交易則保留 FOR UPDATE。資料庫只回傳變動的文字欄位與 revision，未變動的欄位回傳 NULL，依該次請求的不可變快取復原。
 - 記憶體快取原始文字最多 32 MiB UTF-8 內容，不存瀏覽器或 CDNs、不跨 pool／程序分享。更新快取必須等 COMMIT 成功；即使同一 revision 有盤點或策略改變亦能辨識。冷啟動、快取超限或外部變動即重新讀取相應欄位。OAuth 仍先驗證、API 回應仍 private/no-store。
 - 掃描 claim/heartbeat/release 仍需各自即時交易。若同一頁的兩次 heartbeat 共用 pool，第二次能省略完整欄位；不同掃描程序首次讀取仍為冷啟動。正式每日策略排程本來即採精簡 SQL，維持不變。
-- 本地 A/B：`node scripts/benchmark-neon-read-cache.mjs`（約 7.75 MB 合成資料，10 次 GET、1 次批次 POST、1 次 GET，比較原始文字回傳 bytes；不包含網路協定開銷，也不代表 Neon 實際用量）。上線前須以 PostgreSQL 整合驗證 SQL 並核對實際 cold/warm 命中率、傳輸量及資料庫 CPU；離線 mock 不足以證明正式運算成本。
+- 本地 A/B：`node scripts/benchmark-neon-read-cache.mjs`（約 7.75 MB 合成資料，10 次 GET、1 次批次 POST、1 次 GET，比較原始文字回傳 bytes；不包含網路協定開銷，也不代表 Neon 實際用量）。另有本機 PostgreSQL 整合驗證：將 `@electric-sql/pglite@0.6.1` 安裝於暫存目錄，設定 `PIKMIN_PGLITE_DIR` 指向該目錄，再執行 `node scripts/verify-neon-read-cache-postgres.mjs`。已以 PGlite PostgreSQL 19 驗證實際 SQL、鎖定、重送、盤點及掃描租約；正式 Neon 為 PostgreSQL 18，部署後仍應核對實際 cold/warm 命中率、傳輸量及資料庫 CPU。
