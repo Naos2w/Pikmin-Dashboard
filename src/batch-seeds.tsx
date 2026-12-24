@@ -65,12 +65,13 @@ export function BatchSeedWorkflow({account,items,stored,planted,seedCapacity,fre
  }
  useEffect(()=>{setSelected(v=>v.filter(id=>items.some(i=>i.id===id&&i.stage===(mode==='hatch'?'planted':'stored'))))},[items,mode]);
  return <section className="batch-seeds" aria-label="批次花苗管理">
-  <div className="batch-seeds-head"><div><h3>花苗管理</h3><p>取得、種植、孵化先加入待同步清單，最後一次提交。</p></div><span className="batch-space">剩 {space} 格</span></div>
+  <div className="batch-seeds-head"><div><h3>花苗管理</h3><p>先加入全站待同步清單，最後與其他異動一次提交。</p></div><span className="batch-space">剩 {space} 格</span></div>
   <div className="batch-tabs" role="group" aria-label="花苗操作">
    <button type="button" aria-pressed={mode==='collect'} disabled={working} onClick={()=>changeMode('collect')}>＋ 取得</button>
    <button type="button" aria-pressed={mode==='plant'} disabled={working} onClick={()=>changeMode('plant')}>未種植 <b>{stored}</b></button>
    <button type="button" aria-pressed={mode==='hatch'} disabled={working} onClick={()=>changeMode('hatch')}>已種植 <b>{planted}</b></button>
   </div>
+  <div className="batch-submit"><div><strong>{mode==='collect'?qty:selectedCount} 株</strong><small>{mode==='collect'?'已取得後加入清單':mode==='plant'?'已種植後加入清單':'已拔起後加入清單'}</small></div><button type="button" className="primary-action" disabled={blocked} onClick={()=>void submit()}>{working?'儲存中…':mode==='collect'?'加入取得清單':mode==='plant'?'加入種植清單':'加入孵化清單'}</button></div>
   {mode==='collect'?<>
    <div className="batch-type-tabs" role="group" aria-label="花苗種類">{(['gold','large','normal'] as const).map(t=><button key={t} type="button" aria-pressed={type===t} disabled={working} onClick={()=>{setType(t);setQuantities({});setOtherQty(0);setOrdinaryQty(1)}}>{seedTypeLabel(t)}{t==='large'?'':'花苗'}</button>)}</div>
    {isEvent?<div className="batch-acquire-list">
@@ -85,6 +86,6 @@ export function BatchSeedWorkflow({account,items,stored,planted,seedCapacity,fre
    {mode==='hatch'&&checked&&<div className="batch-hatch-fields">{i.detail.category==='event'&&<label>實際活動系列<select aria-label={'孵化系列 '+i.id} value={actual} disabled={!editable||working||!!knownSeries} onChange={e=>setSeries(v=>({...v,[i.id]:e.target.value}))}><option value="">其他／尚未核對（不列當期加成）</option>{[...new Map([...active,...(knownSeries?[knownSeries]:[])].map(x=>[x.id,x])).values()].map(s=><option key={s.id} value={s.id}>{s.label}</option>)}</select></label>}<label>孵化顏色<select aria-label={'孵化顏色 '+i.id} value={chosenColor(i)} disabled={!editable||working||known!==null} onChange={e=>setColors(v=>({...v,[i.id]:Number(e.target.value)}))}><option value={-1}>確認實際顏色</option>{COLOR_LABELS.map((c,n)=><option key={n} value={n} disabled={!allowed.includes(n)}>{c}</option>)}</select></label></div>}</div>}):<p className="v2-empty">目前沒有已辨識的{mode==='plant'?'未種植':'已種植'}花苗。</p>}
    {current.length<(mode==='plant'?stored:planted)&&<p className="footnote">另有 {(mode==='plant'?stored:planted)-current.length} 株未辨識來源；先以進階登記辨識，避免重複扣除。</p>}
   </>}
-  <div className="batch-submit"><div><strong>{mode==='collect'?qty:selectedCount} 株</strong><small>{mode==='collect'?'已取得後加入清單':mode==='plant'?'已種植後加入清單':'已拔起後加入清單'}</small></div><button type="button" className="primary-action" disabled={blocked} onClick={()=>void submit()}>{working?'儲存中…':mode==='collect'?'加入取得清單':mode==='plant'?'加入種植清單':'加入孵化清單'}</button></div>
+
  </section>;
 }

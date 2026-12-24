@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
-import {mutationGroups,eventIdFor,MAX_GROUP_ACTIONS} from '../src/mutation-queue.mjs';
+import {mutationGroups,eventIdFor,MAX_GROUP_ACTIONS,MAX_GLOBAL_ACTIONS,mutationGroupFor} from '../src/mutation-queue.mjs';
 import {resolveRecommendation} from '../src/resolve-recommendation.mjs';
 import {collectionProjection,collectionCatalog,normalizeDecorBatch} from './decor-collection.mjs';
 import {ordinaryReleaseState,normalizeOrdinaryRelease} from './ordinary-release.mjs';
@@ -271,22 +271,23 @@ function transactBatch(d,events,body,now,state){
     const active=new Set(state.activeIds);
     actions=events.filter(e=>e.account===x.account&&e.batchId===last.batchId&&active.has(e.id)).reverse().map(e=>({account:x.account,kind:'undo',targetId:e.id}));
   }else{
-    assert(Array.isArray(x.actions)&&x.actions.length>0&&x.actions.length<=MAX_GROUP_ACTIONS,'每批需有 1 至 30 筆操作。',400);
+    assert(Array.isArray(x.actions)&&x.actions.length>0&&x.actions.length<=(x.group==='all'?MAX_GLOBAL_ACTIONS:MAX_GROUP_ACTIONS),'批次操作數量超過上限。',400);
     actions=x.actions;
     const legacyAllowed=new Set(['collect','plant','hatch','completeRecommendation','inventoryRelease']);
-    assert(actions.every(a=>a&&a.account===x.account),'批次必須是同帳號。',400);
+    assert(actions.every(a=>a&&accountIds.includes(a.account)&&(x.group==='all'||a.account===x.account)),'批次帳號無效。',400);
     const recommendations=actions.filter(a=>a.kind==='completeRecommendation');
-    assert(new Set(recommendations.map(a=>a.recommendationId)).size===recommendations.length,'批次不能重複勾選同一建議。',400);
+    assert(new Set(recommendations.map(a=>a.account+':'+a.recommendationId)).size===recommendations.length,'批次不能重複勾選同一建議。',400);
     if(x.group!==undefined){
       // Resolve recommendations against the viewed revision, then validate each
       // operation again in sequence against authoritative live inventory.
-      assert(Object.hasOwn(mutationGroups,x.group),'操作群組無效。',400);
+      assert(x.group==='all'&&x.account==='main'||Object.hasOwn(mutationGroups,x.group),'操作群組無效。',400);
       const initial=actions.map(a=>a.kind==='completeRecommendation'?resolveRecommendation(a,state).action:a);
-      assert(initial.every(a=>mutationGroups[x.group].includes(a.kind)),'不可混合不同功能群組。',400);
+      assert(initial.every(a=>x.group==='all'?mutationGroupFor(a.kind)!==null:mutationGroups[x.group].includes(a.kind)),'不可混合不同功能群組。',400);
+       if(x.group==='all')for(const account of accountIds)assert(initial.filter(a=>a.account===account&&mutationGroupFor(a.kind)==='inventory').reduce((n,a)=>n+(a.kind==='inventoryRelease'?a.quantity:1),0)<=30,'每帳號每批最多同步 30 隻放生個體。',400);
       if(x.group==='inventory')assert(initial.reduce((n,a)=>n+(a.kind==='inventoryRelease'?a.quantity:1),0)<=30,'每批最多同步 30 隻放生個體。',400);
       for(const kind of ['plant','hatch']){
         const members=actions.filter(a=>a.kind===kind);
-        assert(members.every(a=>typeof a.seedId==='string')&&new Set(members.map(a=>a.seedId)).size===members.length,'請選擇不同的已辨識花苗。',400);
+        assert(members.every(a=>typeof a.seedId==='string')&&new Set(members.map(a=>a.account+':'+a.seedId)).size===members.length,'請選擇不同的已辨識花苗。',400);
       }
     }else{
       // Keep existing clients compatible until their queues are migrated.
@@ -299,7 +300,7 @@ function transactBatch(d,events,body,now,state){
       if(['plant','hatch'].includes(actions[0].kind))assert(actions.every(a=>typeof a.seedId==='string')&&new Set(actions.map(a=>a.seedId)).size===actions.length,'請選擇不同的已辨識花苗。',400);
     }
   }
-  assert(actions.length>0&&actions.length<=30,'批次無有效操作。',409);
+  assert(actions.length>0&&actions.length<=MAX_GLOBAL_ACTIONS,'批次無有效操作。',409);
   const ids=actions.map((_,i)=>eventIdFor(body.requestId,i));
   assert(!events.some(e=>ids.includes(e.id)),'批次識別碼已使用。',409);
   // Selected acquisition rows are different source/color opportunities.
@@ -310,7 +311,8 @@ function transactBatch(d,events,body,now,state){
   for(let i=0;i<actions.length;i++){
     // Pin selected gold groups to the original recommendation (ordering can
     // change after a release); normalizeInventoryRelease re-checks LIVE counts.
-    const goldState=x.kind==='batch'&&actions[i].kind==='completeRecommendation'&&state.dailyPlan?.accounts[x.account]?.strategy?.goldReview?.some(r=>r.id===actions[i].recommendationId)?state:undefined;
+    const rec=actions[i],viewed=state.dailyPlan?.accounts[rec.account];
+     const goldState=x.kind==='batch'&&rec.kind==='completeRecommendation'&&(viewed?.strategy?.goldReview?.some(r=>r.id===rec.recommendationId)||x.group==='all'&&viewed?.acquire?.some(r=>r.id===rec.recommendationId&&r.status==='pending'))?state:undefined;
     const out=transactInternal(d,next,{requestId:ids[i],baseKey:live.baseKey,revision:live.revision,action:actions[i]},now,live,acquisitionState??goldState);
     assert(out.events.length===next.length+1,'批次操作未完整登記。',409);
     next=out.events;live=out.state;

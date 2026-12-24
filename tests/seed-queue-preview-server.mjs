@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import {join,resolve,extname} from 'node:path';
 import {createRecordServer} from '../server/records.mjs';
 import {demo} from './fixtures/demo.mjs';
-const port=8796,origin='http://127.0.0.1:'+port;
+const port=Number(process.env.QUEUE_DEMO_PORT||8796),origin='http://127.0.0.1:'+port;
 const dir=mkdtempSync(join(tmpdir(),'pikmin-queue-demo-')),snapshotPath=join(dir,'snapshots.json'),ledgerPath=join(dir,'operations.json');
 const fixture=structuredClone(demo);
 fixture.snapshots[0].accounts.main.releaseCandidates.push({color:1,name:'Demo candidate B',series:'Demo',hearts:'1',decorGroup:'ordinary',seriesKey:'ordinary'});

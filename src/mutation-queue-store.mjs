@@ -47,3 +47,14 @@ export function replaceQueue(expected,next){
     };
   });
 }
+
+ // Atomic migration: no old draft is removed if another tab has changed the store.
+ export function replaceQueues(expected,next){
+   return transaction('readwrite',(store,done,fail)=>{
+     const req=store.getAll();
+     req.onsuccess=()=>{
+       if(JSON.stringify(req.result)!==JSON.stringify(expected)){fail(new Error('其他分頁已修改佇列，請重新讀取。'));return;}
+       store.clear();for(const q of next)store.put(q,keyFor(q));done(next);
+     };
+   });
+ }

@@ -1,0 +1,60 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {demo} from './fixtures/demo.mjs';
+import {project,transact} from '../server/records.mjs';
+import {createNeonStore} from '../server/neon-store.mjs';
+import {newQueue,appendActions,prepareCommit,eventIdFor,mergeDraftQueues} from '../src/mutation-queue.mjs';
+import {previewGlobalQueue} from '../src/global-queue-preview.mjs';
+const account='main',id='global-queue-test-001';
+const collect={account,kind:'collect',seedType:'normal',color:0,seedDetail:{category:'restaurant',series:'chefHat',knownColor:0}};
+const release={account,kind:'inventoryRelease',color:1,quantity:1,confirmed:true,releaseDetail:{kind:'unknown'}};
+const plant={account,kind:'plant',seedType:'normal',color:0,seedId:eventIdFor(id,1)};
+const hatch={account,kind:'hatch',seedType:'normal',color:0,source:'planted',currentEvent:false,seedId:plant.seedId,decorResult:{status:'unadorned'}};
+const decor={account,kind:'seedDecorated',seedId:plant.seedId,category:'restaurant',series:'chefHat',confirmed:true};
+const other={...collect,account:'c1'};
+const make=(state,actions)=>appendActions(newQueue('main','all',id,state),actions);
+test('mixed global queue respects execution order and projects all accounts and decor',()=>{
+ const state=project(demo,[]),q=make(state,[release,collect,plant,hatch,decor,other]);
+ const p=previewGlobalQueue(state,q),out=transact(demo,[],prepareCommit(q,state).submission);
+ assert.deepEqual(p.current.accounts,out.state.current.accounts);
+ assert.deepEqual(p.seedDetails.main.map(x=>[x.id,x.stage,x.result]),out.state.seedDetails.main.map(x=>[x.id,x.stage,x.result]));
+ assert.ok(p.decorCollection.main.includes('restaurant|chefHat|red'));
+ assert.deepEqual(p.decorCollection.main,out.state.decorCollection.main);
+ assert.equal(out.state.current.accounts.main.total,state.current.accounts.main.total);
+ assert.equal(out.events.length,6);
+ assert.ok(out.events.every(e=>e.batchId===id&&e.batchGroup==='all'));
+ const again=transact(demo,out.events,prepareCommit(q,state).submission);
+ assert.equal(again.events.length,6);
+ // Undo remains scoped to the selected account.
+ const undone=transact(demo,out.events,{requestId:'global-undo-test-001',baseKey:out.state.baseKey,revision:out.state.revision,action:{account:'main',kind:'undoBatch',confirmed:true,targetId:out.events[4].id}});
+ assert.deepEqual(undone.state.current.accounts.main,state.current.accounts.main);
+ assert.deepEqual(undone.state.current.accounts.c1,out.state.current.accounts.c1);
+});
+test('legacy draft migration remaps seed identities and leaves frozen and stale drafts untouched',()=>{
+ const s=project(demo,[]),oldId='legacy-seed-test-001';
+ const a=appendActions(newQueue('main','seed',oldId,s),[collect,{...plant,seedId:oldId}]);
+ const b=appendActions(newQueue('main','inventory','legacy-inv-test-001',s),[release]);
+ const q=mergeDraftQueues([a,b],id);
+ assert.deepEqual(q.actions.map(x=>x.kind),['inventoryRelease','collect','plant']);
+ assert.equal(q.actions[2].seedId,eventIdFor(id,1));
+ assert.equal(previewGlobalQueue(s,q).seedDetails.main.find(x=>x.id===eventIdFor(id,1)).stage,'planted');
+ assert.equal(mergeDraftQueues([prepareCommit(a,s),b],id),null);
+ assert.equal(mergeDraftQueues([a,{...b,revision:b.revision+1}],id),null);
+});
+test('mixed transaction does exactly one database update; a late invalid operation rolls it all back',async()=>{
+ let row={snapshots_text:JSON.stringify(demo),operations_text:JSON.stringify({version:1,events:[]}),revision:0},log=[];
+ const client={async query(sql,args){log.push(sql);if(sql.startsWith('SELECT'))return {rows:[{...row}]};if(sql.startsWith('UPDATE')){row={...row,operations_text:args[0],revision:args[1]};return {rowCount:1}}return {}},release(){}};
+ const store=createNeonStore({connect:async()=>client});
+ const s=project(demo,[]),bad=prepareCommit(make(s,[release,collect,{...hatch,seedId:'missing'}]),s);
+ await assert.rejects(store.action(bad.submission));assert.equal(log.filter(x=>x.startsWith('UPDATE')).length,0);assert.equal(log.at(-1),'ROLLBACK');
+ log=[];const q=prepareCommit(make(s,[release,collect,plant,hatch,decor,other]),s);
+ await store.action(q.submission);assert.equal(row.revision,6);assert.equal(log.filter(x=>x.startsWith('SELECT')).length,1);assert.equal(log.filter(x=>x.startsWith('UPDATE')).length,1);assert.equal(log.at(-1),'COMMIT');
+ log=[];await store.action(q.submission);assert.equal(log.filter(x=>x.startsWith('UPDATE')).length,0);
+});
+test('global limit allows mixed batches above legacy 30 without bypassing per-account release cap',()=>{
+ const state=project(demo,[]),q=make(state,[...Array.from({length:16},()=>release),...Array.from({length:15},()=>({...release,color:0}))]);
+ const valid=make(state,[...q.actions.slice(0,30),collect]);
+ assert.equal(transact(demo,[],prepareCommit(valid,state).submission).events.length,31);
+ assert.throws(()=>previewGlobalQueue(state,q),/30 隻/);
+ assert.throws(()=>transact(demo,[],prepareCommit(q,state).submission),/30 隻/);
+});
