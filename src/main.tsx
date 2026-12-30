@@ -24,6 +24,8 @@ import {previewSeedQueue} from './seed-queue-preview.mjs';
 import {previewInventoryQueue} from './inventory-queue-preview.mjs';
 import {previewDecorQueue} from './decor-queue-preview.mjs';
 import {previewGlobalQueue,actionGroup} from './global-queue-preview.mjs';
+import {reviewGlobalQueue} from './queue-recovery.mjs';
+import {QueueRecoveryPanel,downloadQueueBackup,recoveryBackupKey} from './queue-recovery-panel';
 
 import {CloudGate,apiFetch,cloudBuild} from './cloud-auth';
 
@@ -59,6 +61,7 @@ function App(){
  const syncRef=useRef<SyncState<Data,Snapshot>|null>(null), busyRef=useRef(false),seq=useRef(0);
  const [pendingAction,setPendingAction]=useState<RecordAction|null>(null);
  const [storedQueues,setQueues]=useState<StoredQueue[]>([]),[queueReady,setQueueReady]=useState(false);
+ const [recoveryRequested,setRecoveryRequested]=useState(false);
  const queues=storedQueues.filter((q):q is MutationQueue=>q.group!=='undo');
  const undoQueue=storedQueues.find((q):q is UndoQueue=>q.group==='undo');
  const queuesRef=useRef<StoredQueue[]>([]);
@@ -88,7 +91,7 @@ function App(){
   if(queuesRef.current.some(other=>other.submission&&other.requestId!==q.requestId)){queueError('請先核對其他尚未確認的提交。');return;}
    if(q.group==='all'&&!q.submission&&queuesRef.current.some(other=>other.group!=='all')){queueError('請先核對舊版清單。');return;}
   busyRef.current=true;setBusy(true);setFeedback('');++seq.current;
-  let sent=false;
+  let sent=false,refreshOnConflict=false;
   try{
    const state=syncRef.current;
    if(!q.submission){if(q.actions.some(a=>a.kind==='completeRecommendation')&&planExpired)throw new Error('每日推薦已更新，請重新整理。');if(q.group==='all')previewGlobalQueue(state,q);else if(q.group==='inventory')previewInventoryQueue(state,q);else if(q.group==='decor')previewDecorQueue(state,q);else previewSeedQueue(state,q);}
@@ -102,6 +105,7 @@ function App(){
     // Network/5xx failures remain frozen, preserving the exact retry payload.
     if([400,409].includes(res.status)&&typeof payload.error==='string'){
      await saveQueue(prepared,{...prepared,submission:null});sent=false;
+      if(q.group==='all'){setRecoveryRequested(true);refreshOnConflict=res.status===409;}
     }
     throw new Error(payload.error||'HTTP '+res.status);
    }
@@ -109,12 +113,12 @@ function App(){
    await saveQueue(prepared,null);
    setFeedbackKind('success');setFeedback('已一次同步 '+q.actions.length+' 筆'+(q.group==='all'?'':q.group==='inventory'?'庫存':q.group==='decor'?'飾品':'花苗')+'操作。');
   }catch(e){queueError(sent?'提交結果尚未確認；已保留原始請求，可安全重新核對：'+String(e):e);await refreshQueues();}
-  finally{busyRef.current=false;setBusy(false);}
+  finally{busyRef.current=false;setBusy(false);if(refreshOnConflict)void load(true);}
  }
  async function discardSeedQueue(q:MutationQueue){
   if(busyRef.current||q.submission||!window.confirm('確定清除未提交的 '+q.actions.length+' 筆網站登記？這不會改變遊戲或雲端資料。'))return;
   busyRef.current=true;setBusy(true);
-  try{await saveQueue(q,null);setFeedbackKind('success');setFeedback('已清除本地待同步清單。');}
+  try{await saveQueue(q,null);if(q.group==='all')setRecoveryRequested(false);setFeedbackKind('success');setFeedback('已清除本地待同步清單。');}
   catch(e){queueError(e);await refreshQueues();}
   finally{busyRef.current=false;setBusy(false);}
  }
@@ -125,6 +129,21 @@ function App(){
   try{const next={...q,revision:state.revision};if(q.group==='all')previewGlobalQueue(state,next);else if(q.group==='inventory')previewInventoryQueue(state,next);else if(q.group==='decor')previewDecorQueue(state,next);else previewSeedQueue(state,next);await saveQueue(q,next);await refreshQueues();setFeedbackKind('success');setFeedback('已核對最新版本，尚未送出。');}
   catch(e){queueError(e);await refreshQueues();}
   finally{busyRef.current=false;setBusy(false);}
+ }
+ async function applyGlobalRecovery(q:MutationQueue,excluded:number[],requestId:string,converted:number[]){
+   const state=syncRef.current;if(!state||!online||busyRef.current||q.submission)return;
+   busyRef.current=true;setBusy(true);
+   try{
+    const result=reviewGlobalQueue(state,q,excluded,requestId,new Date().toISOString(),converted);
+    if(!result.canApply)throw new Error('仍有待核對的衝突，原始清單未變更。');
+    const archive=JSON.parse(localStorage.getItem(recoveryBackupKey)??'[]');
+    if(!Array.isArray(archive))throw new Error('本機核對備份格式不符，請先匯出原始清單。');
+    archive.push({at:new Date().toISOString(),source:q,excluded,converted,reviewedRevision:state.revision});
+    localStorage.setItem(recoveryBackupKey,JSON.stringify(archive));
+    await saveQueue(q,result.queue);setRecoveryRequested(false);
+    setFeedbackKind('success');setFeedback('已保留原始備份並核對 '+result.queue.actions.length+' 筆，尚未送出。');
+   }catch(e){queueError(e);await refreshQueues();}
+   finally{busyRef.current=false;setBusy(false);}
  }
  async function undoDraftInventory(q:MutationQueue){
   if(busyRef.current||q.submission||!q.actions.length)return;
@@ -228,7 +247,8 @@ function App(){
   if(!old&&sync&&globalQueue&&!globalQueue.submission){try{globalPreview=previewGlobalQueue(sync,globalQueue)}catch(e){globalError=String(e)}}
   const groupView=(group:'seed'|'inventory'|'decor')=>legacyQueues.find(q=>q.account===account&&q.group===group)??(globalQueue&&sync?{...globalQueue,account,group,actions:globalQueue.actions.filter(x=>x.account===account&&actionGroup(sync,x)===group)}:undefined);
   const inventoryQueue=groupView('inventory'),decorQueue=groupView('decor'),seedQueue=groupView('seed');
-  const mutationEditable=!old&&!!sync&&!busy&&queueReady&&!undoQueue&&!globalQueue?.submission&&!globalError&&!legacyQueues.length;
+  if(!globalError&&globalQueue&&!globalQueue.submission&&planExpired&&globalQueue.actions.some(a=>a.kind==='completeRecommendation'))globalError='每日推薦已過期，請核對舊操作。';
+  const mutationEditable=!old&&!!sync&&!busy&&queueReady&&!undoQueue&&!globalQueue?.submission&&!globalError&&!recoveryRequested&&!legacyQueues.length;
   let inventoryPreview:ReturnType<typeof previewInventoryQueue<Data,Snapshot,Account>>|null=null,inventoryError='';
   if(!old&&sync&&inventoryQueue&&!globalQueue&&!inventoryQueue.submission){try{inventoryPreview=previewInventoryQueue<Data,Snapshot,Account>(sync,inventoryQueue)}catch(e){inventoryError=String(e)}}
   if(globalPreview)inventoryPreview={account:globalPreview.current.accounts[account],marks:globalPreview.marks[account],quantity:0,rows:[],ordinaryIds:[],recommendations:[]};
@@ -252,7 +272,7 @@ function App(){
  const seedPlanted=seedlings?sum(seedlings.planted)+(seedlings.plantedGold??0)+(seedlings.plantedLarge??0):smart?smart.accounts[account].planted:undefined;
  return <main className="shell v2-shell">
  <header className="v2-top"><div className="brand"><span className="v2-brand-mark"><WorkspaceIcon name="grow"/></span><div><h1>Pikmin</h1><p>收藏與培養助手 · 3.0</p></div></div><details className="v2-settings" ref={settingsRef}><summary aria-label="進階設定"><WorkspaceIcon name="settings"/><span>進階設定</span></summary><div className="v2-settings-panel">
- <strong>進階工具</strong><ThemeControl/><button className="refresh" onClick={()=>{void load(true);if(settingsRef.current)settingsRef.current.open=false}}>↻ 更新資料</button>
+ <strong>進階工具</strong><ThemeControl/><button className="refresh" onClick={()=>{try{const data=localStorage.getItem(recoveryBackupKey);if(data)downloadQueueBackup(JSON.parse(data));else queueError('尚無跨裝置核對備份。')}catch(e){queueError(e)}}}>匯出跨裝置核對備份</button><button className="refresh" onClick={()=>{void load(true);if(settingsRef.current)settingsRef.current.open=false}}>↻ 更新資料</button>
  <label className="select-label">盤點日期 <select value={date} onChange={e=>{setDate(e.target.value);setFeedback('');setRecordEntry(v=>({serial:v.serial+1}));if(settingsRef.current)settingsRef.current.open=false}}><option value="latest">{formatTime(latest.at||latest.date)}（目前狀態）</option>{[...data.snapshots].reverse().map(s=><option key={s.at||s.date} value={s.at||s.date}>{formatTime(s.at||s.date)}（原始快照）</option>)}</select></label>
  <button className="refresh" onClick={()=>openCollection('batch')}>進階替換試算 →</button><button className="refresh" onClick={()=>navigate('overview')}>歷史庫存總覽 →</button><button className="refresh" onClick={()=>navigate('release')}>歷史個體核對 →</button><button className="refresh" onClick={()=>navigate('scan')}>盤點管理（診斷工具） →</button>
  <p className="footnote">最近完整盤點：{formatTime(latest.at||latest.date)}<br/>{formatTime(data.lastAttempt.at)} · {data.lastAttempt.detail}</p></div></details></header>
@@ -267,8 +287,9 @@ function App(){
   {!old&&globalQueue&&<section className="panel seed-queue-panel global-queue-panel" aria-label="全站待同步清單">
    <div className="section-heading"><h2>待同步 · {globalQueue.actions.length} 筆</h2><p>{globalQueue.submission?'已送出，尚待確認結果；重送將使用相同請求。':'所有帳號與功能共用一次提交，尚未寫入雲端。'}</p></div>
    <div className="seed-queue-counts">{ACCOUNTS.map(a=>{const count=globalQueue.actions.filter(x=>x.account===a.id).length;return count>0?<span key={a.id}>{a.name} <b>{count}</b></span>:null})}</div>
-   <div className="seed-queue-actions"><button className="primary-action" disabled={busy||!online||(!globalQueue.submission&&(!globalPreview||legacyQueues.length>0))} onClick={()=>void commitSeedQueue(globalQueue)}>{globalQueue.submission?'重新核對提交結果':'同步全部（'+globalQueue.actions.length+' 筆）'}</button>{!globalQueue.submission&&<><button className="refresh" disabled={busy} onClick={()=>void undoDraftInventory(globalQueue)}>撤銷最後一筆</button><button className="refresh" disabled={busy} onClick={()=>void discardSeedQueue(globalQueue)}>清除待同步</button>{globalError&&sync&&globalQueue.baseKey===sync.baseKey&&<button className="refresh" disabled={busy||!online} onClick={()=>void reviewSeedQueue(globalQueue)}>核對最新版本</button>}</>}</div>
+   <div className="seed-queue-actions"><button className="primary-action" disabled={busy||!online||(!globalQueue.submission&&(!globalPreview||!!globalError||recoveryRequested||legacyQueues.length>0))} onClick={()=>void commitSeedQueue(globalQueue)}>{globalQueue.submission?'重新核對提交結果':'同步全部（'+globalQueue.actions.length+' 筆）'}</button>{!globalQueue.submission&&<><button className="refresh" disabled={busy} onClick={()=>void undoDraftInventory(globalQueue)}>撤銷最後一筆</button><button className="refresh" disabled={busy} onClick={()=>void discardSeedQueue(globalQueue)}>清除待同步</button>{!globalError&&<button className="refresh" disabled={busy||!online} onClick={()=>setRecoveryRequested(v=>!v)}>{recoveryRequested?'取消核對':'核對待同步資料'}</button>}</>}</div>
    {globalError&&<p className="notice">{globalError}</p>}
+    {(globalError||recoveryRequested)&&sync&&!globalQueue.submission&&<QueueRecoveryPanel key={globalQueue.requestId+'|'+globalQueue.actions.length+'|'+sync.baseKey+'|'+sync.revision} source={globalQueue} state={sync} busy={busy} online={online} onApply={(q,excluded,id,converted)=>{if(syncRef.current?.revision!==sync.revision||syncRef.current?.baseKey!==sync.baseKey){queueError('雲端版本再次更新，請重新核對。');return;}void applyGlobalRecovery(q,excluded,id,converted)}}/>}
    <details><summary>檢視全部操作順序</summary><ol>{globalQueue.actions.map((x,i)=><li key={i}>{ACCOUNTS.find(a=>a.id===x.account)?.name} · {({collect:'取得',plant:'種植',hatch:'孵化',seedIdentify:'來源辨識',completeRecommendation:'推薦操作',release:'放生',ordinaryRelease:'放生',inventoryRelease:'放生',decorBatch:'補登飾品',seedDecorated:'培養完成'} as Record<string,string>)[x.kind]??x.kind}{'quantity' in x?' × '+x.quantity:'color' in x&&x.color!==undefined?' · '+COLORS[x.color]?.label:''}{'keys' in x?' · '+x.keys.length+' 款':''}</li>)}</ol></details>
    {globalPreview&&<p className="footnote">目前帳號預覽：庫存 {a.total} → {draftAccount.total} 隻{seedPreview?' · 未種植 '+seedPreview.stored+' 株 · 已種植 '+seedPreview.planted+' 株':''}</p>}
   </section>}

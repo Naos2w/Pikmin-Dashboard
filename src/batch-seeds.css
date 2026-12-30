@@ -40,4 +40,10 @@
 .seed-queue-counts span { border:1px solid var(--border, #c9d4c8); border-radius:8px; padding:6px 10px; }
 .seed-queue-panel details { margin:8px 0; }
 .seed-queue-panel ol { padding-inline-start:24px; line-height:1.7; max-height:14rem; overflow:auto; }
+.queue-recovery { border-top:1px solid var(--border,#c9d4c8); margin-top:12px; padding-top:12px; min-width:0; }
+.queue-recovery h3 { margin:0 0 8px; }
+.seed-queue-panel .queue-recovery-list { max-height: min(52vh, 26rem); padding:0 12px 0 24px; overflow:auto; }
+.queue-recovery-list li { padding:10px 0; border-bottom:1px solid var(--border,#c9d4c8); overflow-wrap:anywhere; }
+.queue-recovery-list li label,.queue-confirm { display:flex; align-items:flex-start; gap:8px; margin:8px 0; font-size:.9rem; }
+.queue-recovery-list input,.queue-confirm input { margin-top:3px; flex-shrink:0; }
 @media(max-width:600px){ .seed-queue-actions button { flex:1 1 100%; } }
