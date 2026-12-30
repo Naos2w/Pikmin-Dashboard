@@ -3,6 +3,7 @@ import {CATALOG,CATEGORIES,collectionCards} from './decor-catalog.mjs';
 import {SPECIES,SPECIES_LABEL,ACCOUNT_LABEL,type Species,type AuditAccountId} from './ordinary-audit-model';
 import {SpeciesIcon,DecorIcon,ArtworkLink} from './visual-icons';
 import './ordinary-audit.css';
+import {rosterReview} from './roster-review.mjs';
 import {activitySeries,activeActivitySeries} from './activity-series.mjs';
 import type {SmartChange,SeedItem} from './manual';
 
@@ -79,8 +80,10 @@ function eventCards(a:FullCensusAccount,changes:SmartChange[],items:SeedItem[],n
    if(d.kind==='event'&&d.category&&d.series){const g=group(d.category,d.series);g.counts.set(species,(g.counts.get(species)??0)-(e.quantity??0));}
   }
  }
+ const reviewed=rosterReview(changes)?.groups.filter(g=>g.kind==='event')??[];
+ for(const v of reviewed)group(v.category,v.series).counts.set(SPECIES[v.color],v.count);
  return [...groups.values()].map(g=>({id:g.category+'|'+g.id,name:g.name,partial:!g.complete,series:[{id:g.id,name:g.name,slots:SPECIES.filter(s=>g.counts.has(s)).map(species=>{
-  const n=g.counts.get(species)??0,state:CollectionSlot['state']=unreliable||unknown.has(species)||n<0?'unknown':n>0?'held':'missing';
+  const n=g.counts.get(species)??0,state:CollectionSlot['state']=(unreliable||unknown.has(species))&&!reviewed.some(v=>v.category===g.category&&v.series===g.id&&SPECIES[v.color]===species)||n<0?'unknown':n>0?'held':'missing';
   return {species,state,count:state==='held'?n:null};
  })}]}));
 }

@@ -80,7 +80,7 @@ test('compact connector proof matches the original full plan and only replaces s
  assert.match(out.sql,/WHERE singleton=true AND revision=0 AND xmin::text='123' RETURNING revision$/);
  const saved=JSON.parse(out.sql.split('$pikmin_compact$')[1]);
  assert.equal(saved.sourceHash,ledger.dailyStrategySnapshot.sourceHash);
- assert.equal(saved.decorProjectionVersion,2);
+ assert.equal(saved.decorProjectionVersion,3);
  assert.deepEqual(saved.plan,JSON.parse(JSON.stringify(plan(d,[],t('23:00')))));
  assert.ok(readSnapshot(d,{...ledger,dailyStrategySnapshot:saved},t('23:01')));
  assert.throws(()=>prepareCompact({...row,payload:{...row.payload,cache:{...row.payload.cache,sourceHash:'0'.repeat(64)}}},now),/Source\/cache proof/);
@@ -102,7 +102,7 @@ test('legacy decor cache is never served by the new projection but can be proven
  const out=prepareCompact(row,t('23:00'));
  assert.equal(out.status,'ready');
  const next=JSON.parse(out.sql.split('$pikmin_compact$')[1]);
- assert.equal(next.decorProjectionVersion,2);
+ assert.equal(next.decorProjectionVersion,3);
  assert.deepEqual(next.plan,JSON.parse(JSON.stringify(project(d,events,t('23:00')).dailyPlan)));
  assert.ok(readSnapshot(d,{...ledger,dailyStrategySnapshot:next},t('23:01')));
  const bad=structuredClone(row);bad.payload.cache.decorProjectionVersion=99;
@@ -396,4 +396,24 @@ test('gold group review refuses missing verification, over-quantity, duplicate a
  assert.throws(()=>send(d,events,'gold-duplicate',batch([action,action])),e=>e.status===400);
  assert.throws(()=>send(d,events,'gold-unknown',batch([{...action,recommendationId:'gold-group:fake'}])),e=>e.status===409);
  assert.equal(events.length,0);assert.equal(project(d,events,t('10:00')).current.accounts.main.total,299);
+});
+
+test('partial roster evidence preserves totals and permits only evidence-backed non-release recommendations',()=>{
+ const d=fixture(),now=t('10:00'),a=d.snapshots.at(-1).accounts.main;
+ const census=send(d,[],'partial-census',{account:'main',kind:'inventoryReconcile',confirmed:true,completeCensus:true,observedAt:now,evidence:'visual fixture',counts:a.counts,seeds:[{seedType:'normal',color:2,stage:'planted',ready:true,detail:{category:'airport'}},{seedType:'normal',color:1,stage:'stored',ready:false,detail:{category:'zoo'}}]},now);
+ assert.equal(census.state.dailyPlan.accounts.main.available,false);
+ const ev={kind:'event',category:'holiday',series:'handbell',color:0,count:2,expected:1,evidence:['local-12345678-1234-1234-1234-123456789012']};
+ const action={account:'main',kind:'rosterReview',confirmed:true,censusId:census.events[0].id,groups:[ev]};
+ assert.throws(()=>send(d,census.events,'partial-invalid',{...action,groups:[{...ev,count:999}]},now),/Invalid group count/);
+ assert.throws(()=>send(d,census.events,'partial-wrong',{...action,censusId:'not-current'},now),/current verified/);
+ const reviewed=send(d,census.events,'partial-review',action,now),p=reviewed.state.dailyPlan.accounts.main;
+ assert.equal(p.available,true);assert.equal(p.release.filter(r=>r.status==='pending').length,0);
+ assert.deepEqual(reviewed.state.current,census.state.current);assert.deepEqual(reviewed.state.seedDetails,census.state.seedDetails);assert.deepEqual(reviewed.state.decorCollection,census.state.decorCollection);
+ assert.deepEqual(reviewed.events[0],census.events[0]);
+ assert.throws(()=>send(d,reviewed.events,'partial-repeat',action,now),/already recorded/);
+ const saved=saveSnapshot(d,{version:1,events:reviewed.events},reviewed.state.dailyPlan,now);
+ assert.ok(readSnapshot(d,saved,now));const compact=prepareCompact(compactFixture(d,saved),t('23:00'));assert.equal(compact.status,'ready');
+ const later=send(d,reviewed.events,'partial-release',{account:'main',kind:'inventoryRelease',confirmed:true,color:0,quantity:1,releaseDetail:{kind:'unknown'}},now);
+ assert.equal(later.state.dailyPlan.accounts.main.available,true);
+ assert.equal(later.state.dailyPlan.accounts.main.release.filter(r=>r.status==='pending').length,0);
 });

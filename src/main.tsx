@@ -229,7 +229,7 @@ function App(){
  const projection=projections[account];
  const smart=originalSmart?{...originalSmart,accounts:Object.fromEntries(ACCOUNTS.map(({id})=>[id,projections[id]?.account??originalSmart.accounts[id]])) as SmartManagement['accounts']}:null;
  const smartCensus=census?{...census,accounts:Object.fromEntries(ACCOUNTS.map(({id})=>[id,{...census.accounts[id],families:projections[id]?.families??census.accounts[id].families}])) as FullCensus['accounts']}:null;
- const smartStale=old||!online||!projection||projection.collectionStale;
+ const smartStale=old||!online||!projection||(projection.collectionStale&&!projection.partialReview);
  const smartKey=account+'|'+date+'|'+(!old&&sync?.smartChanges?.[account]?sync.smartChanges[account].map(x=>x.id).join(','):'baseline');
  const audit=!census&&!old?readAudit(data.lastAttempt,sync?.revision??null,latest.at||latest.date,sync?.ordinaryRelease):null;
  const editable=!old&&online&&!!sync&&!busy&&!planExpired;const liveMarked=!old&&sync?sync.marks[account]:[];const candidateCount=a.releaseCandidates?.length??0;

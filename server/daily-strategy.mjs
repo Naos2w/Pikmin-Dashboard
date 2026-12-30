@@ -122,7 +122,7 @@ export function buildDailyStrategy({projection,counts,targets,capacity,reserve,r
  const seedEventRank=s=>s.category==='event'?(active.has(activitySeriesForLabel(s.series)?.id)?0:2):1;
  const seeds=[...a.seedlings].sort((x,y)=>(x.planted?0:1)-(y.planted?0:1)||seedEventRank(x)-seedEventRank(y)||seedRank(x)-seedRank(y)||x.id.localeCompare(y.id)).filter(s=>{
   if(s.planted||s.category==='event')return true;
-  if(!highValue(s)||s.category==='themePark'||guarded.has(s.species)||unknown.has(source(s))||seedGroups.has(source(s)))return false;
+  if(!highValue(s)||s.category==='themePark'||!projection.partialReview&&guarded.has(s.species)||unknown.has(source(s))||seedGroups.has(source(s)))return false;
   seedGroups.add(source(s));return true;
  }).map(s=>({id:s.id,species:s.species,category:s.category,label:s.label,series:s.series,difficulty:s.difficulty,missing:s.missing,planted:s.planted,ready:s.ready,action:s.planted?'hatch':s.category==='event'?(seedEventRank(s)===0?'event':'eventReview'):'plant'}));
  // Active-event training is separate from ordinary gap-filling. Existing gold

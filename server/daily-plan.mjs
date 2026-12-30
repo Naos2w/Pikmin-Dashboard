@@ -28,7 +28,7 @@ function facts(base,state,id,capacity,seedCapacity,policy,now,eventTarget){
  const original=base.smartManagement?.accounts?.[id],families=base.fullCensus?.accounts?.[id]?.families;
  if(!original||!families||!state.seedDetails?.[id]||!state.smartChanges?.[id])return null;
  const p=projectSmartAccount(original,families,state.seedDetails[id],state.smartChanges[id],state.current.accounts[id],state.decorCollection?.[id]);
- if(!p||p.collectionStale)return null;
+ if(!p||p.collectionStale&&!p.partialReview)return null;
  const a=p.account,total=state.current.accounts[id].total,free=Math.max(0,capacity-total);
  const eligible=a.candidates.filter(c=>c.tier==='primary'&&!candidateBlock(a,c)&&!a.uncertainSpecies?.includes(c.species)).sort(releaseOrder);
  // Count only genuinely useful, distinct hatch steps, not every spare pot.
@@ -36,9 +36,9 @@ function facts(base,state,id,capacity,seedCapacity,policy,now,eventTarget){
  // a hatch/release; today's suggested releases remain bounded by evidence.
  const wanted=buildReplacementBatch(a,capacity+a.seedlings.length,a.desiredBuffer,a.plannedIds,[]).steps.length;
  const required=policy?Math.max(0,policy.freeTarget-free):wanted?Math.max(0,a.desiredBuffer+wanted-free):0;
- const options=policy?releaseOptions({projection:p,census:base.fullCensus.accounts[id],changes:state.smartChanges[id],counts:state.current.accounts[id].counts,policy}):null;
+ const options=policy&&p.partialReview?{eligible:[],groups:[],budgets:Object.fromEntries(species.map(s=>[s,0]))}:policy?releaseOptions({projection:p,census:base.fullCensus.accounts[id],changes:state.smartChanges[id],counts:state.current.accounts[id].counts,policy}):null;
  const management=summarizeAccount({census:base.fullCensus.accounts[id],counts:state.current.accounts[id].counts,items:state.seedDetails[id],changes:state.smartChanges[id],now,elementMinimum:policy?.elementMinimum??40,eventTarget:eventTarget??40});
- const acquisition=buildAcquisitionPlan(a,p.families,{seedCapacity,pendingGroups:p.pendingGroups,unknownSeeds:p.unknownSeeds,unresolvedHatches:p.unboundHatches,preferredSpecies:management?.preferred??[],preferredLimits:Object.fromEntries((management?.preferred??[]).map(s=>[s,management.remaining[species.indexOf(s)]]))});
+ const acquisition=buildAcquisitionPlan(a,p.families,{seedCapacity,pendingGroups:p.pendingGroups,unknownSeeds:p.unknownSeeds,unresolvedHatches:p.unboundHatches,historyOnly:!!p.partialReview,preferredSpecies:management?.preferred??[],preferredLimits:Object.fromEntries((management?.preferred??[]).map(s=>[s,management.remaining[species.indexOf(s)]]))});
  return {p,a,total,free,eligible,required,wanted,acquisition,options,management};
 }
 const acquisitionKey=e=>{
@@ -59,7 +59,7 @@ export function buildDailyPlan({data,atCutoff,current,events,window,anchor,now,g
  const active=new Set(current.activeIds),policy=collectionReleasePolicy(data,window.date);
  const result={schema:'daily-plan-v1',date:window.date,cutoffAt:window.cutoffAt,anchorAt:new Date(anchor).toISOString(),nextRefreshAt:window.nextRefreshAt,baseKey:current.baseKey,revision:current.revision,...(policy?{policy:{mode:'element-event-collection',freeTarget:policy.freeTarget,elementMinimum:policy.elementMinimum}}:{}),accounts:{}};
  for(const id of accounts){
-  const start=facts(base,atCutoff,id,data.capacity,data.seedCapacity,policy,now,data.eventTarget),live=facts(base,current,id,data.capacity,data.seedCapacity,policy,now,data.eventTarget);
+  const live=facts(base,current,id,data.capacity,data.seedCapacity,policy,now,data.eventTarget),start=facts(base,atCutoff,id,data.capacity,data.seedCapacity,policy,now,data.eventTarget)??(live?.p.partialReview?live:null);
   const after=events.filter(e=>e.account===id&&active.has(e.id)&&Date.parse(e.at)>=anchor);
   if(!start||!live){
    result.accounts[id]={available:false,release:[],acquire:[],releaseNeeded:0,releaseShortfall:0,seedFree:0,reason:'收藏或盤點基準待核對'};
@@ -117,7 +117,7 @@ export function buildDailyPlan({data,atCutoff,current,events,window,anchor,now,g
    acquisitionRows=[...completed,...live.acquisition.shortlist.filter(r=>!acquireDone.has(r.id))];
   }
   const acquire=acquisitionRows.map(a=>{
-   const row={id:'acquire:'+a.id,kind:'acquire',target:a,status:'pending',reason:'遇到時優先取得一株普通花苗'};
+   const row={id:'acquire:'+a.id,kind:'acquire',target:a,status:'pending',reason:live.p.partialReview?a.reason:'遇到時優先取得一株普通花苗'};
    const done=acquireDone.get(a.id);
    if(done)return finish(row,done);
    const next=liveAcquisition.get(a.id);

@@ -1,7 +1,7 @@
 // Shared protocol: UI queues and server validation agree on the same groups.
 export const mutationGroups=Object.freeze({
   seed:Object.freeze(['collect','plant','hatch','seedIdentify']),
-  inventory:Object.freeze(['release','ordinaryRelease','inventoryRelease','inventoryReconcile']),
+  inventory:Object.freeze(['release','ordinaryRelease','inventoryRelease','inventoryReconcile','rosterReview']),
   decor:Object.freeze(['decorBatch','seedDecorated'])
 });
 export const mutationGroupFor=kind=>Object.keys(mutationGroups).find(group=>mutationGroups[group].includes(kind))??null;

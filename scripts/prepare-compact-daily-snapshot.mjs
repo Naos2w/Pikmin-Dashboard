@@ -69,7 +69,7 @@ export function prepareCompact(row,now=new Date().toISOString()){
  // A prior v1 snapshot may predate the approved gold-group tier. Prove it
  // using either exact current semantics or exact previous semantics, never invent the hash.
  const matchesCache=plan=>plan&&plan.date===c.date&&accounts.every(id=>plan.accounts[id]?.available)&&planHash(plan)===p.planHash;
- assert(c.decorProjectionVersion==null||c.decorProjectionVersion===DECOR_PROJECTION_VERSION,'Unknown decor projection version');
+ assert(c.decorProjectionVersion==null||c.decorProjectionVersion===2||c.decorProjectionVersion===DECOR_PROJECTION_VERSION,'Unknown decor projection version');
  const legacyDecor=c.decorProjectionVersion==null;
  const old=project(data,p.events,c.generatedAt,null,keyFor,{legacyDecor}).dailyPlan;
  const proof=matchesCache(old)||matchesCache(project(data,p.events,c.generatedAt,null,keyFor,{goldReviewEnabled:false,legacyDecor}).dailyPlan);
@@ -77,7 +77,7 @@ export function prepareCompact(row,now=new Date().toISOString()){
  const plan=project(data,p.events,now,null,keyFor).dailyPlan;
  assert(plan&&plan.baseKey===p.baseKey&&plan.revision===revision&&accounts.every(id=>plan.accounts[id]?.available),'Compact current strategy unavailable');
  const summary=summarizePlan(plan);
- if(planHash(plan)===p.planHash)return {status:'unchanged',date:plan.date,revision,generatedAt:c.generatedAt,summary,bytes:Number(row.bytes)};
+ if(planHash(plan)===p.planHash&&c.decorProjectionVersion===DECOR_PROJECTION_VERSION)return {status:'unchanged',date:plan.date,revision,generatedAt:c.generatedAt,summary,bytes:Number(row.bytes)};
  const generatedAt=new Date(now).toISOString(),entry={date:plan.date,generatedAt,revision,accounts:summary};
  const history=[...c.history.filter(x=>x.date!==entry.date),entry].sort((a,b)=>a.date.localeCompare(b.date)).slice(-14);
  const snapshot={schema:c.schema,decorProjectionVersion:DECOR_PROJECTION_VERSION,sourceHash:p.sourceHash,generatedAt,plan,history};

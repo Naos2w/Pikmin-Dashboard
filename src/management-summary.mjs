@@ -1,3 +1,4 @@
+import {rosterReview} from './roster-review.mjs';
 import {activitySeries,activitySeriesForLabel,activeActivitySeries} from './activity-series.mjs';
 export const speciesOrder=['red','yellow','blue','purple','white','winged','rock','ice'];
 // The original transition targets are reference targets for NON-event individuals.
@@ -21,6 +22,7 @@ export function summarizeAccount({census,counts,items=[],changes=[],now=new Date
   if(row.count<0){unknown.add(speciesOrder.indexOf(v.species));seriesUnknown.add(speciesOrder.indexOf(v.species));}
  };
  for(const e of changes){
+  if(e.kind==='inventoryReconcile'){for(let c=0;c<8;c++){unknown.add(c);seriesUnknown.add(c)}continue;}
   if(e.kind==='release'){for(let c=0;c<8;c++){unknown.add(c);seriesUnknown.add(c)}continue;}
   if(!validColor(e.color))continue;
   const c=e.color,s=speciesOrder[c];
@@ -52,10 +54,11 @@ export function summarizeAccount({census,counts,items=[],changes=[],now=new Date
  const gaps=ordinary.map((n,c)=>n===null?null:Math.max(0,transitionOrdinary[c]-n));
  const remaining=gaps.map((n,c)=>n===null?null:Math.max(0,n-pots[c]));
  const preferred=speciesOrder.filter((_,c)=>remaining[c]>0).sort((a,b)=>Number(elementIndices.includes(speciesOrder.indexOf(b)))-Number(elementIndices.includes(speciesOrder.indexOf(a)))||remaining[speciesOrder.indexOf(b)]-remaining[speciesOrder.indexOf(a)]);
+ const reviewed=rosterReview(changes)?.groups.filter(g=>g.kind==='event')??[];
  const active=activeActivitySeries(now);
  const series=active.map(s=>{
   const rows=[...groups.values()].filter(v=>v.category===s.category&&v.series===s.id);
-  const n=rows.filter(v=>!seriesUnknown.has(speciesOrder.indexOf(v.species))).reduce((n,v)=>n+Math.max(0,v.count),0);
+  const n=rows.filter(v=>!seriesUnknown.has(speciesOrder.indexOf(v.species))).reduce((n,v)=>n+Math.max(0,v.count),0)+reviewed.filter(g=>g.category===s.category&&g.series===s.id&&seriesUnknown.has(g.color)).reduce((n,g)=>n+g.count,0);
   return {id:s.id,label:s.label,end:s.end,count:n,uncertain:s.colors.some(c=>seriesUnknown.has(c))};
  });
  const confirmedEvent=sum(series.map(s=>s.count));

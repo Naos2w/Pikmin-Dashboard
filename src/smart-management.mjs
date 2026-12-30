@@ -1,3 +1,4 @@
+import {rosterReview} from './roster-review.mjs';
 import {CATALOG,CATEGORIES} from './decor-catalog.mjs';
 export const ACCOUNTS=['main','c1','c2'];
 const hard=new Set(['themePark','taco','zoo','battery','airport','art','stadium','rain','snow','shrine']);
@@ -73,6 +74,7 @@ export function projectSmartAccount(account,families,items,changes,live,history=
  const original=new Map(account.seedlings.map(s=>['baseline-'+s.id,s]));
  if(!Array.isArray(items)||!Array.isArray(changes)||!live?.seedling||!live.seedling.stored||!live.seedling.planted||!account.seedlings.every(s=>items.some(i=>i.id==='baseline-'+s.id)))return null;
  const reconciled=changes.some(e=>e.kind==='inventoryReconcile');
+ const partialReview=rosterReview(changes);
   const releases=reconciled||changes.some(e=>e.kind==='release'||e.kind==='ordinaryRelease');
  const inventoryReleases=changes.filter(e=>e.kind==='inventoryRelease');
  const rosterChanged=releases||inventoryReleases.length>0||changes.some(e=>e.kind==='hatch')||live.total!==account.rosterTotal;
@@ -104,7 +106,7 @@ export function projectSmartAccount(account,families,items,changes,live,history=
  }
  const nextFamilies=[...projected.values()].filter(v=>v.count>0);
  const unresolvedGroups=new Set(account.unresolvedGroups??[]);
- const assessment=(category,species)=>releases||uncertainSpecies.has(species)||unresolvedGroups.has(category+'|'+species)?unknownAssessment:collectionAssessment(nextFamilies,category,species,history);
+ const assessment=(category,species)=>partialReview?collectionAssessment([],category,species,history):releases||uncertainSpecies.has(species)||unresolvedGroups.has(category+'|'+species)?unknownAssessment:collectionAssessment(nextFamilies,category,species,history);
  const seedlings=items.filter(i=>i.stage==='stored'||i.stage==='planted').map(i=>{
   const old=original.get(i.id),species=i.seedType==='gold'?'gold':i.seedType==='large'&&i.detail.knownColor==null?'large':speciesOrder[i.seedType==='normal'?i.color:i.detail.knownColor];
   const category=i.detail.category,planted=i.stage==='planted',isEvent=category==='event',a=isEvent?{...unknownAssessment,status:'eventUnknown'}:assessment(category,species);
@@ -132,12 +134,12 @@ export function projectSmartAccount(account,families,items,changes,live,history=
  const boundHatches=new Set(items.filter(i=>i.stage==='hatched'&&(i.detail.category==='event'||(categoryNames.has(i.detail.category)&&Number.isInteger(i.hatchedColor)))).map(i=>i.hatchRecordId));
  const unboundHatches=changes.filter(e=>e.kind==='hatch'&&!e.currentEvent&&!e.eventSeries&&!confirmed.has(e.id)&&!boundHatches.has(e.id)).length;
  const candidates=(reconciled?[]:account.candidates).filter(c=>!removed.has(c.id)&&!anonymousSpecies.has(c.species));
- return {account:{...account,history,stored,planted,ready:seedlings.filter(x=>x.ready).length,seedlings,roster,candidates,missing,plannedIds,uncertainSpecies:[...uncertainSpecies],pendingGroups},families:nextFamilies,rosterChanged,collectionStale:releases,confirmedAdditions:confirmed.size,unresolvedHatches,unknownSeeds:stored+planted-seedlings.length,changeCount:changes.length,pendingGroups,unboundHatches,recordedReleases:inventoryReleases.reduce((n,e)=>n+e.quantity,0)};
+ return {account:{...account,history,stored,planted,ready:seedlings.filter(x=>x.ready).length,seedlings,roster,candidates,missing,plannedIds,uncertainSpecies:[...uncertainSpecies],pendingGroups},families:nextFamilies,rosterChanged,collectionStale:releases,partialReview,confirmedAdditions:confirmed.size,unresolvedHatches,unknownSeeds:stored+planted-seedlings.length,changeCount:changes.length,pendingGroups,unboundHatches,recordedReleases:inventoryReleases.reduce((n,e)=>n+e.quantity,0)};
 }
 
 // A category/color is an acquisition opportunity, not a guaranteed exact decor.
 // Only catalog-supported ordinary variants participate; rare upgrades and events are separate.
-export function buildAcquisitionPlan(account,families,{seedCapacity=30,stale=false,pendingGroups=[],unknownSeeds=0,unresolvedHatches=0,preferredSpecies=[],preferredLimits={},history=account.history??[]}={}){
+export function buildAcquisitionPlan(account,families,{seedCapacity=30,stale=false,pendingGroups=[],unknownSeeds=0,unresolvedHatches=0,preferredSpecies=[],preferredLimits={},history=account.history??[],historyOnly=false}={}){
  if(!Number.isInteger(seedCapacity)||seedCapacity<0||!Number.isInteger(account.stored)||account.stored<0)throw Error('Invalid seed capacity');
  const groups=new Map();
  for(const v of targets){const k=collectionGroup(v);if(!groups.has(k))groups.set(k,{category:v.category,species:v.species,kind:v.kind});}
@@ -148,11 +150,11 @@ export function buildAcquisitionPlan(account,families,{seedCapacity=30,stale=fal
  const pending=new Set(pendingGroups),rows=[];
  for(const [k,g] of groups){
   const unresolved=account.unresolvedGroups?.includes(k);
-  const a=unresolved?unknownAssessment:collectionAssessment(families,g.category,g.species,history),pots=seeds.get(k)??[],individuals=grow.get(k)??[];
+  const a=unresolved?unknownAssessment:collectionAssessment(historyOnly?[]:families,g.category,g.species,history),pots=seeds.get(k)??[],individuals=grow.get(k)??[];
   const conditions=g.kind==='weather'?'依遊戲天氣條件取得':g.kind==='regional'?'日本地區限定，旅行時再安排':null;
   let action,reason;
   if(unresolved){action='verify';reason='本次盤點同來源同色系列待確認';}
-  else if(stale||account.uncertainSpecies?.includes(g.species)){action='verify';reason='收藏基準需重新核對';}
+  else if(stale||!historyOnly&&account.uncertainSpecies?.includes(g.species)){action='verify';reason='收藏基準需重新核對';}
   else if(a.status==='alreadyHeld'){action='complete';reason='此來源同色普通款已全數確認';}
   else if(individuals.length||pending.has(k)){action='growFirst';reason='已有待培養或孵化結果待核對的同來源同色個體';}
   else if(pots.length){action='seedFirst';reason='已有同來源同色花苗，先處理現有花苗再評估';}
@@ -160,7 +162,7 @@ export function buildAcquisitionPlan(account,families,{seedCapacity=30,stale=fal
   else if(!a.missing.length){action='verify';reason='基本系列有持有，但普通款尚未確認';}
   else if(unknownSeeds||unresolvedHatches){action='verify';reason='仍有未辨識花苗或孵化結果，先核對以免重複取得';}
   else if(g.category==='themePark'){action='verify';reason='主題樂園暫停主動取得，旅遊遇到再評估';}
-  else{action='acquire';reason=a.status==='allMissing'?'對應普通款皆未觀察':'可能補足缺款，款式隨機';}
+  else{action='acquire';reason=historyOnly?'圖鑑尚未登錄；取得前核對遊戲內同來源待培養個體，避免重複':a.status==='allMissing'?'對應普通款皆未觀察':'可能補足缺款，款式隨機';}
   rows.push({...g,...a,id:k,label:categoryNames.get(g.category)??g.category,difficulty:difficulty(g.category),action,reason,conditions,seedIds:pots.map(x=>x.id),growOrdinals:individuals.map(x=>x.ordinal),pending:pending.has(k)});
  }
  const rank={acquire:0,growFirst:1,seedFirst:2,verify:3,complete:4};

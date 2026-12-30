@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
 import {mutationGroups,eventIdFor,MAX_GROUP_ACTIONS,MAX_GLOBAL_ACTIONS,mutationGroupFor} from '../src/mutation-queue.mjs';
 import {resolveRecommendation} from '../src/resolve-recommendation.mjs';
+import {normalizeRosterReview} from './roster-review.mjs';
 import {collectionProjection,collectionCatalog,normalizeDecorBatch} from './decor-collection.mjs';
 import {ordinaryReleaseState,normalizeOrdinaryRelease} from './ordinary-release.mjs';
 import {projectSmartAccount,candidateBlock} from '../src/smart-management.mjs';
@@ -152,6 +153,7 @@ function apply(a,marks,op,d){
       // The old snapshot's decor breakdown no longer describes this independently audited variant.
       delete a.decorCounts;delete a.decorSeries;delete a.heartsTotals;delete a.eventEstimate;break;
     }
+    case 'rosterReview':
     case 'decorBatch':
     case 'seedIdentify':
     case 'seedDecorated': break; // Metadata-only: never creates or consumes additional seedlings.
@@ -212,7 +214,7 @@ function projectCore(d,events,before=Infinity,keyFor=baseKey,legacyDecor=false){
   const visibleData={...d,snapshots:d.snapshots.filter(s=>before===Infinity||Date.parse(s.at||s.date)<=before)};
   const allUndone=new Set(visibleEvents.filter(e=>e.kind==='undo').map(e=>e.targetId));
   const latestDecorUndo=Object.fromEntries(accountIds.map(id=>[id,visibleEvents.findLast(e=>e.account===id&&e.kind==='decorBatch'&&!allUndone.has(e.id))?.id??null]));
-  return {latestDecorUndo,decorCatalog:collectionCatalog(visibleData,{legacy:legacyDecor}).filter(v=>v.kind==='event'),decorCollection:collectionProjection(visibleData,visibleEvents,{legacy:legacyDecor}),baseKey:key,revision:events.length,data:publicData,current,marks,seedDetails,smartChanges:Object.fromEntries(accountIds.map(id=>[id,active.filter(e=>e.account===id).map(e=>({id:e.id,kind:e.kind,color:e.color,seedId:e.seedId,decorResult:e.decorResult,currentEvent:e.currentEvent,hatchRecordId:e.hatchRecordId,eventSeries:e.eventSeries,quantity:e.quantity,releaseDetail:e.releaseDetail}))])),activeIds:active.map(e=>e.id),ordinaryRelease:before===Infinity?ordinaryReleaseState(d,events,current,key):null,
+  return {latestDecorUndo,decorCatalog:collectionCatalog(visibleData,{legacy:legacyDecor}).filter(v=>v.kind==='event'),decorCollection:collectionProjection(visibleData,visibleEvents,{legacy:legacyDecor}),baseKey:key,revision:events.length,data:publicData,current,marks,seedDetails,smartChanges:Object.fromEntries(accountIds.map(id=>[id,active.filter(e=>e.account===id).map(e=>({id:e.id,kind:e.kind,color:e.color,seedId:e.seedId,decorResult:e.decorResult,currentEvent:e.currentEvent,hatchRecordId:e.hatchRecordId,eventSeries:e.eventSeries,quantity:e.quantity,releaseDetail:e.releaseDetail,observedAt:e.observedAt,censusId:e.censusId,groups:e.groups}))])),activeIds:active.map(e=>e.id),ordinaryRelease:before===Infinity?ordinaryReleaseState(d,events,current,key):null,
     latestUndo:Object.fromEntries(accountIds.map(id=>[id,active.findLast(e=>e.account===id)?.id??null])),
     history:events.slice(-300).reverse().map(e=>({...e,archived:e.baseKey!==key&&!carryIds.has(e.id),undone:undone.has(e.id)}))};
 }
@@ -250,7 +252,7 @@ function transactInternal(d,events,body,now,stateInput,acquisitionState){
   }
   const a=state.current.accounts[x.account];validateAccount(a,d);
   if(x.kind==='release'&&(d.lastAttempt?.ordinaryVariantCensus||state.smartChanges[x.account].some(e=>e.kind==='inventoryReconcile')))fail('新版逐款盤點已存在，舊候選索引僅供查閱。',409);
-  const op=x.kind==='inventoryReconcile'?normalizeInventoryReconcile(x,d,now,state):x.kind==='decorBatch'?normalizeDecorBatch(x,state):x.kind==='inventoryRelease'?normalizeInventoryRelease(x,state,resolved.review,resolved.goldReview):x.kind==='ordinaryRelease'?normalizeOrdinaryRelease(x,state):normalizeSeedAction(x,['seedIdentify','seedDecorated'].includes(x.kind)?null:normalizeAction(x,a,state.marks[x.account]),state);
+  const op=x.kind==='rosterReview'?normalizeRosterReview(x,state):x.kind==='inventoryReconcile'?normalizeInventoryReconcile(x,d,now,state):x.kind==='decorBatch'?normalizeDecorBatch(x,state):x.kind==='inventoryRelease'?normalizeInventoryRelease(x,state,resolved.review,resolved.goldReview):x.kind==='ordinaryRelease'?normalizeOrdinaryRelease(x,state):normalizeSeedAction(x,['seedIdentify','seedDecorated'].includes(x.kind)?null:normalizeAction(x,a,state.marks[x.account]),state);
   if(op.kind==='decorBatch'&&!op.keys.length&&!op.corrections?.length)return {events,state};
   if(op.kind==='undo'){
     assert(state.latestUndo[op.account]===op.targetId||state.latestDecorUndo[op.account]===op.targetId,'只能復原該帳號最近一筆未復原操作。',409);
@@ -279,6 +281,8 @@ function transactBatch(d,events,body,now,state){
   }else{
     assert(Array.isArray(x.actions)&&x.actions.length>0&&x.actions.length<=(x.group==='all'?MAX_GLOBAL_ACTIONS:MAX_GROUP_ACTIONS),'批次操作數量超過上限。',400);
     actions=x.actions;
+      const reviews=actions.filter(a=>a?.kind==='rosterReview');
+      if(reviews.length)assert(reviews.length===actions.length&&new Set(reviews.map(a=>a.account)).size===reviews.length,'Roster evidence must be committed separately',409);
     const censuses=actions.filter(a=>a?.kind==='inventoryReconcile');
     if(censuses.length)assert(new Set(censuses.map(a=>a.account)).size===censuses.length&&actions.every(a=>a?.kind==='inventoryReconcile'||a?.kind==='decorBatch'),'完整實物盤點不得與尚未核對的遊戲操作混合。',409);
     const legacyAllowed=new Set(['collect','plant','hatch','completeRecommendation','inventoryRelease']);
