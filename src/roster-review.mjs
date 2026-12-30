@@ -11,3 +11,20 @@ export function rosterReview(changes){
  return {censusId:census.id,observedAt:review.observedAt,groups,invalidated:review.groups.length-groups.length,individualsVerified:false};
 }
 export const groupSpecies=color=>species[color];
+
+// Exact groups independently seen after the census. These are minimum living
+// pairs, not complete group counts or native identities.
+export function scopedGoldReviews(changes){
+ const census=changes.findLast(e=>e.kind==='inventoryReconcile');
+ if(!census)return [];
+ const reviews=changes.filter(e=>e.kind==='goldRosterReview'&&e.censusId===census.id);
+ const groups=new Map();
+ for(const e of reviews)for(const g of e.groups){
+  const key=[g.color,g.category,g.series].join('|');
+  const later=changes.slice(changes.indexOf(e)+1);
+  const invalid=later.some(x=>inventoryKinds.has(x.kind)&&(x.kind==='release'||x.color===undefined||x.color===g.color)&&!(x.kind==='inventoryRelease'&&x.releaseDetail?.kind==='ordinary'&&x.releaseDetail.category&&x.releaseDetail.series&&(x.releaseDetail.category!==g.category||x.releaseDetail.series!==g.series)));
+  if(invalid)groups.delete(key);
+  else groups.set(key,{...g,reviewId:e.id,observedAt:e.observedAt});
+ }
+ return [...groups.values()];
+}

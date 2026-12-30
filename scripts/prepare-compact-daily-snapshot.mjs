@@ -69,7 +69,7 @@ export function prepareCompact(row,now=new Date().toISOString()){
  // A prior v1 snapshot may predate the approved gold-group tier. Prove it
  // using either exact current semantics or exact previous semantics, never invent the hash.
  const matchesCache=plan=>plan&&plan.date===c.date&&accounts.every(id=>plan.accounts[id]?.available)&&planHash(plan)===p.planHash;
- assert(c.decorProjectionVersion==null||c.decorProjectionVersion===2||c.decorProjectionVersion===DECOR_PROJECTION_VERSION,'Unknown decor projection version');
+ assert(c.decorProjectionVersion==null||[2,3].includes(c.decorProjectionVersion)||c.decorProjectionVersion===DECOR_PROJECTION_VERSION,'Unknown decor projection version');
  const legacyDecor=c.decorProjectionVersion==null;
  const old=project(data,p.events,c.generatedAt,null,keyFor,{legacyDecor}).dailyPlan;
  const proof=matchesCache(old)||matchesCache(project(data,p.events,c.generatedAt,null,keyFor,{goldReviewEnabled:false,legacyDecor}).dailyPlan);

@@ -2,7 +2,8 @@ import { createServer } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
 import {mutationGroups,eventIdFor,MAX_GROUP_ACTIONS,MAX_GLOBAL_ACTIONS,mutationGroupFor} from '../src/mutation-queue.mjs';
 import {resolveRecommendation} from '../src/resolve-recommendation.mjs';
-import {normalizeRosterReview} from './roster-review.mjs';
+import {scopedGoldReviews} from '../src/roster-review.mjs';
+import {normalizeRosterReview,normalizeGoldRosterReview} from './roster-review.mjs';
 import {collectionProjection,collectionCatalog,normalizeDecorBatch} from './decor-collection.mjs';
 import {ordinaryReleaseState,normalizeOrdinaryRelease} from './ordinary-release.mjs';
 import {projectSmartAccount,candidateBlock} from '../src/smart-management.mjs';
@@ -79,6 +80,12 @@ function normalizeInventoryRelease(x,state,review,goldReview){
     // Gold groups have no verified individual IDs. Re-check the exact living
     // ordinary group and colour budget against the intermediate batch state.
     const policy=collectionReleasePolicy(state.data,state.dailyPlan?.date),sp=species[x.color];
+    if(goldReview.scopedReviewId){
+      const proof=scopedGoldReviews(state.smartChanges[x.account]).find(g=>g.reviewId===goldReview.scopedReviewId&&g.color===x.color&&g.category===requested.category&&g.series===requested.series);
+      const minimum=Math.max(policy?.minimums?.[x.color]??Infinity,['red','yellow','blue','white','rock'].includes(sp)?policy?.elementMinimum??Infinity:0);
+      assert(proof&&requested.kind==='ordinary'&&x.quantity===1&&a.counts[x.color]-1>=minimum,'Verified pair changed or color minimum reached.',409);
+      return {account:x.account,kind:'inventoryRelease',color:x.color,quantity:1,releaseDetail:{kind:'ordinary',category:proof.category,series:proof.series},summary:'已放生 · '+colors[x.color]+' · '+proof.series};
+    }
     assert(policy&&policy.minimums&&projection&&!projection.collectionStale&&requested.kind==='ordinary'&&goldReview.species===sp&&goldReview.category===requested.category&&goldReview.series===requested.series&&x.quantity<=goldReview.quantity&&!projection.account.uncertainSpecies?.includes(sp)&&!projection.account.unresolvedGroups?.includes(requested.category+'|'+sp),'金心重複款已變動，請重新核對。',409);
     const f=projection.families.find(v=>v.species===sp&&v.category===requested.category&&v.series===requested.series);
     const members=projection.account.roster.filter(r=>r.classification==='ordinary'&&r.species===sp&&r.category===requested.category&&r.series===requested.series&&!r.reason?.includes('可能已放生'));
@@ -153,6 +160,7 @@ function apply(a,marks,op,d){
       // The old snapshot's decor breakdown no longer describes this independently audited variant.
       delete a.decorCounts;delete a.decorSeries;delete a.heartsTotals;delete a.eventEstimate;break;
     }
+    case 'goldRosterReview':
     case 'rosterReview':
     case 'decorBatch':
     case 'seedIdentify':
@@ -252,7 +260,7 @@ function transactInternal(d,events,body,now,stateInput,acquisitionState){
   }
   const a=state.current.accounts[x.account];validateAccount(a,d);
   if(x.kind==='release'&&(d.lastAttempt?.ordinaryVariantCensus||state.smartChanges[x.account].some(e=>e.kind==='inventoryReconcile')))fail('新版逐款盤點已存在，舊候選索引僅供查閱。',409);
-  const op=x.kind==='rosterReview'?normalizeRosterReview(x,state):x.kind==='inventoryReconcile'?normalizeInventoryReconcile(x,d,now,state):x.kind==='decorBatch'?normalizeDecorBatch(x,state):x.kind==='inventoryRelease'?normalizeInventoryRelease(x,state,resolved.review,resolved.goldReview):x.kind==='ordinaryRelease'?normalizeOrdinaryRelease(x,state):normalizeSeedAction(x,['seedIdentify','seedDecorated'].includes(x.kind)?null:normalizeAction(x,a,state.marks[x.account]),state);
+  const op=x.kind==='goldRosterReview'?normalizeGoldRosterReview(x,state,now):x.kind==='rosterReview'?normalizeRosterReview(x,state):x.kind==='inventoryReconcile'?normalizeInventoryReconcile(x,d,now,state):x.kind==='decorBatch'?normalizeDecorBatch(x,state):x.kind==='inventoryRelease'?normalizeInventoryRelease(x,state,resolved.review,resolved.goldReview):x.kind==='ordinaryRelease'?normalizeOrdinaryRelease(x,state):normalizeSeedAction(x,['seedIdentify','seedDecorated'].includes(x.kind)?null:normalizeAction(x,a,state.marks[x.account]),state);
   if(op.kind==='decorBatch'&&!op.keys.length&&!op.corrections?.length)return {events,state};
   if(op.kind==='undo'){
     assert(state.latestUndo[op.account]===op.targetId||state.latestDecorUndo[op.account]===op.targetId,'只能復原該帳號最近一筆未復原操作。',409);
@@ -281,7 +289,7 @@ function transactBatch(d,events,body,now,state){
   }else{
     assert(Array.isArray(x.actions)&&x.actions.length>0&&x.actions.length<=(x.group==='all'?MAX_GLOBAL_ACTIONS:MAX_GROUP_ACTIONS),'批次操作數量超過上限。',400);
     actions=x.actions;
-      const reviews=actions.filter(a=>a?.kind==='rosterReview');
+      const reviews=actions.filter(a=>['rosterReview','goldRosterReview'].includes(a?.kind));
       if(reviews.length)assert(reviews.length===actions.length&&new Set(reviews.map(a=>a.account)).size===reviews.length,'Roster evidence must be committed separately',409);
     const censuses=actions.filter(a=>a?.kind==='inventoryReconcile');
     if(censuses.length)assert(new Set(censuses.map(a=>a.account)).size===censuses.length&&actions.every(a=>a?.kind==='inventoryReconcile'||a?.kind==='decorBatch'),'完整實物盤點不得與尚未核對的遊戲操作混合。',409);

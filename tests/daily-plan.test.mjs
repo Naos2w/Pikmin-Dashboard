@@ -80,7 +80,7 @@ test('compact connector proof matches the original full plan and only replaces s
  assert.match(out.sql,/WHERE singleton=true AND revision=0 AND xmin::text='123' RETURNING revision$/);
  const saved=JSON.parse(out.sql.split('$pikmin_compact$')[1]);
  assert.equal(saved.sourceHash,ledger.dailyStrategySnapshot.sourceHash);
- assert.equal(saved.decorProjectionVersion,3);
+ assert.equal(saved.decorProjectionVersion,4);
  assert.deepEqual(saved.plan,JSON.parse(JSON.stringify(plan(d,[],t('23:00')))));
  assert.ok(readSnapshot(d,{...ledger,dailyStrategySnapshot:saved},t('23:01')));
  assert.throws(()=>prepareCompact({...row,payload:{...row.payload,cache:{...row.payload.cache,sourceHash:'0'.repeat(64)}}},now),/Source\/cache proof/);
@@ -102,7 +102,7 @@ test('legacy decor cache is never served by the new projection but can be proven
  const out=prepareCompact(row,t('23:00'));
  assert.equal(out.status,'ready');
  const next=JSON.parse(out.sql.split('$pikmin_compact$')[1]);
- assert.equal(next.decorProjectionVersion,3);
+ assert.equal(next.decorProjectionVersion,4);
  assert.deepEqual(next.plan,JSON.parse(JSON.stringify(project(d,events,t('23:00')).dailyPlan)));
  assert.ok(readSnapshot(d,{...ledger,dailyStrategySnapshot:next},t('23:01')));
  const bad=structuredClone(row);bad.payload.cache.decorProjectionVersion=99;
@@ -416,4 +416,28 @@ test('partial roster evidence preserves totals and permits only evidence-backed 
  const later=send(d,reviewed.events,'partial-release',{account:'main',kind:'inventoryRelease',confirmed:true,color:0,quantity:1,releaseDetail:{kind:'unknown'}},now);
  assert.equal(later.state.dailyPlan.accounts.main.available,true);
  assert.equal(later.state.dailyPlan.accounts.main.release.filter(r=>r.status==='pending').length,0);
+});
+
+test('scoped gold pairs authorize only the reviewed groups with atomic completion and conservative invalidation',()=>{
+ const d=fixture(),now=t('10:00'),a=d.snapshots.at(-1).accounts.main;
+ d.managementPolicy={mode:'element-event-collection',freeTarget:10,elementMinimum:40,eventReviewThrough:'2026-12-31'};
+ d.targets=[40,40,40,20,40,15,40,15];
+ const census=send(d,[],'gold-scope-census',{account:'main',kind:'inventoryReconcile',confirmed:true,completeCensus:true,observedAt:now,evidence:'visual fixture',counts:a.counts,seeds:[{seedType:'normal',color:2,stage:'planted',ready:true,detail:{category:'airport'}},{seedType:'normal',color:1,stage:'stored',ready:false,detail:{category:'zoo'}}]},now);
+ const reviewed=send(d,census.events,'gold-scope-partial',{account:'main',kind:'rosterReview',confirmed:true,censusId:census.events[0].id,groups:[{kind:'event',category:'holiday',series:'handbell',color:0,count:2,expected:1,evidence:['local-12345678-1234-1234-1234-123456789012']}]},now);
+ const pair=series=>({color:3,category:'roadside',series,candidate:{favorite:false,goldStage:1,description:'Visual fixture non-favorite candidate'},keeper:{favorite:true,goldStage:3},evidence:['local-12345678-1234-1234-1234-123456789012','local-22345678-1234-1234-1234-123456789012']});
+ const action={account:'main',kind:'goldRosterReview',confirmed:true,censusId:census.events[0].id,groups:[pair('coin'),pair('greenSticker')]};
+ assert.throws(()=>send(d,reviewed.events,'gold-scope-bad',{...action,groups:[{...pair('coin'),candidate:{favorite:true,goldStage:1,description:'Protected'}}]},now),/Protected or ambiguous/);
+ const result=send(d,reviewed.events,'gold-scope-confirm',action,now);
+ assert.deepEqual(result.state.current,reviewed.state.current);
+ assert.deepEqual(result.state.decorCollection,reviewed.state.decorCollection);
+ const p=result.state.dailyPlan,g=p.accounts.main.strategy.goldReview;
+ assert.equal(g.length,2);assert.ok(g.every(r=>r.scopedReviewId&&r.quantity===1&&r.held===2));
+ assert.equal(p.accounts.main.release.length,0);assert.equal(p.accounts.main.strategy.review.length,0);
+ const saved=saveSnapshot(d,{version:1,events:result.events},p,now);
+ assert.ok(readSnapshot(d,saved,now));assert.equal(prepareCompact(compactFixture(d,saved),t('23:00')).status,'ready');
+ assert.throws(()=>send(d,result.events,'gold-scope-over',goldAction(p,g[0],2),now));
+ const completed=send(d,result.events,'gold-scope-completed',{account:'main',kind:'batch',group:'all',confirmed:true,actions:g.map(r=>goldAction(p,r))},now);
+ assert.equal(completed.state.current.accounts.main.total,a.total-2);assert.equal(completed.state.dailyPlan.accounts.main.strategy.goldReview.length,0);
+ const unknown=send(d,result.events,'gold-scope-unknown',{account:'main',kind:'inventoryRelease',confirmed:true,color:3,quantity:1,releaseDetail:{kind:'unknown'}},now);
+ assert.equal(unknown.state.dailyPlan.accounts.main.strategy.goldReview.length,0);
 });

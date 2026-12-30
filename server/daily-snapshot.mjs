@@ -3,7 +3,7 @@ import {dailyWindow,dailyAnchor} from './daily-plan.mjs';
 
 // Increment the snapshot schema when planning rules change incompatibly.
 const schema='daily-strategy-snapshot-v1';
-export const DECOR_PROJECTION_VERSION=3;
+export const DECOR_PROJECTION_VERSION=4;
 const accounts=['main','c1','c2'];
 const hash=(data,events)=>createHash('sha256').update(JSON.stringify(data)).update('\0').update(JSON.stringify(events)).digest('hex');
 export function readSnapshot(data,ledger,now=new Date()){

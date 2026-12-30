@@ -1,3 +1,4 @@
+import {scopedGoldReviews} from '../src/roster-review.mjs';
 import {CATALOG,CATEGORIES} from '../src/decor-catalog.mjs';
 import {collectionAssessment,difficulty,seedRank} from '../src/smart-management.mjs';
 import {activeActivitySeries,activitySeriesForLabel} from '../src/activity-series.mjs';
@@ -95,6 +96,17 @@ export function buildDailyStrategy({projection,counts,targets,capacity,reserve,r
    groups.push({f,v,d,max,gold:gold.length});
   }
   groups.sort((x,y)=>Number(element.has(x.f.species))-Number(element.has(y.f.species))||rankGold[x.d]-rankGold[y.d]||Number(!easy.has(x.f.category))-Number(!easy.has(y.f.category))||initialLimits[y.f.species]-initialLimits[x.f.species]||y.max-x.max||x.v.name.localeCompare(y.v.name,'zh-Hant')||x.f.species.localeCompare(y.f.species));
+  // Independently verified pairs can bypass only the stale individual guard.
+  // No historical count, candidate ID or unrelated group is rehabilitated.
+  if(projection.partialReview){
+   const scopedLimits=Object.fromEntries(colors.map((c,i)=>[c,Math.max(0,counts[i]-Math.max(targets[i],element.has(c)?policy?.elementMinimum??40:0))]));
+   for(const g of scopedGoldReviews(changes)){
+    const species=colors[g.color],v=variants.get(key({...g,species}));
+    if(remaining<=0||scopedLimits[species]<=0||!v||v.kind!=='ordinary'||!['A','B','C'].includes(difficulty(g.category)))continue;
+    goldReview.push({id:'verified-gold-group:'+g.reviewId+':'+key({...g,species}),scopedReviewId:g.reviewId,species,category:g.category,series:g.series,label:v.name,difficulty:difficulty(g.category),held:2,goldKnown:2,quantity:1,heldAfter:1,observedAt:g.observedAt,reason:g.candidate.description});
+    scopedLimits[species]--;remaining--;
+   }
+  }
   for(const {f,v,d,max,gold} of groups){
    const quantity=Math.min(max,limits[f.species],remaining);
    if(quantity<=0)continue;
