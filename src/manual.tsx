@@ -10,7 +10,7 @@ export type ReleaseDetail={kind:'unknown'|'ordinary'|'unadorned'|'event';categor
 export type RecordPrefill={kind:'collect'|'plant'|'hatch'|'seedIdentify'|'inventoryRelease';seedType?:SeedType;color?:number;seedId?:string;source?:'stored'|'planted';category?:string;releaseDetail?:ReleaseDetail;releaseLabel?:string};
 export type SeedDetailInput={category:string;series?:string|null;note?:string;knownColor?:number|null};
 export type DecorResult={status:'unknown'|'unadorned'}|{status:'decorated';category:string;series:string};
-export type SeedItem={id:string;seedType:SeedType;color:number|null;stage:'stored'|'planted'|'hatched';detail:SeedDetailInput;recordedAt:string;plantedAt?:string;hatchedColor?:number;hatchedAt?:string;currentEvent?:boolean;eventSeries?:string;result?:DecorResult;identityUncertain?:boolean};
+export type SeedItem={id:string;seedType:SeedType;color:number|null;stage:'stored'|'planted'|'hatched'|'reconciled';ready?:boolean;priorStage?:'stored'|'planted';reconciledAt?:string;detail:SeedDetailInput;recordedAt:string;plantedAt?:string;hatchedColor?:number;hatchedAt?:string;currentEvent?:boolean;eventSeries?:string;result?:DecorResult;identityUncertain?:boolean};
 export type SingleRecordAction=
  | {account:AccountId;kind:'decorBatch';keys:string[]}
  | {account:AccountId;kind:'completeRecommendation';planDate:string;recommendationId:string;confirmed:true;reviewConfirmed?:true;goldReviewConfirmed?:true;goldReviewQuantity?:number}

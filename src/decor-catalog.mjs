@@ -44,7 +44,7 @@ const groups=[
  ["hotel","飯店",[["amenity","飯店用品","7"]]],
  ["cosmetics","化妝品店",[["makeup","化妝品","7"]]],
  ["shrine","神社／寺廟（日本）",[["daikichi","大吉","7","regional"],["kichi","吉","7","regional"],["chukichi","中吉","7","regional"],["shokichi","小吉","7","regional"],["suekichi","末吉","7","regional"]]],
- ["battery","電器行",[["battery1","電池 1","yellow"],["battery2","電池 2","yellow"],["battery3","電池 3","yellow"],["battery4","電池 4","yellow"],["battery5","電池 5","yellow"],["fairyLights1","燈串 1","yellow"],["fairyLights2","燈串 2","yellow"]]],
+ ["battery","電器行",[["battery1","電池 1","yellow"],["battery2","電池 2","yellow"],["battery3","電池 3","yellow"],["battery4","電池 4","yellow"],["battery5","電池 5","yellow"],["battery6","電池 6","yellow"],["fairyLights1","燈串 1","yellow"],["fairyLights2","燈串 2","yellow"]]],
  ["curry","咖哩店",[["bowl","咖哩","7"]]],
  ["tools","工具店",[["tool","工具","7"]]],
  ["university","大學",[["crest","校徽","red,yellow,blue"]]],

@@ -20,13 +20,13 @@ export function catalogRows(view:AuditView|null,account:AuditAccountId){
  return {rows,unresolved};
 }
 export function seedProspects(item:SeedItem,rows:ReturnType<typeof catalogRows>['rows']){
- if(item.stage==='hatched'||item.detail.category==='event'||item.detail.category==='other')return [];
+ if((item.stage!=='stored'&&item.stage!=='planted')||item.detail.category==='event'||item.detail.category==='other')return [];
  const known=item.detail.knownColor;
  const colors=['red','yellow','blue','purple','white','winged','rock','ice'];
  return rows.filter(v=>v.kind!=='rare'&&v.category===item.detail.category&&(known==null||v.species===colors[known])&&(!item.detail.series||v.series===item.detail.series));
 }
 export function seedPriorities(items:SeedItem[],rows:ReturnType<typeof catalogRows>['rows']){
- return items.filter(x=>x.stage!=='hatched').map(item=>{
+ return items.filter(x=>x.stage==='stored'||x.stage==='planted').map(item=>{
   const options=seedProspects(item,rows);
   const missing=options.filter(v=>v.status==='missing');
   const unknown=options.filter(v=>v.status==='uncertain'||v.status==='unknown');

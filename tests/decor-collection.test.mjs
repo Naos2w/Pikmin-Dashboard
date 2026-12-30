@@ -52,6 +52,39 @@ test('historical verified holdings survive release and later empty census; ambig
  const d={snapshots:[{fullCensus:{accounts:{main:{families:[{...v,ordinary:1}]},c1:{families:[{...v,ordinary:0,familyOnly:1}]}}}},{fullCensus:{accounts:{main:{families:[]}}}}]};
  assert.deepEqual(collectionProjection(d,[{kind:'release',account:'main',id:'r'}]),{main:[k],c1:[],c2:[]});
 });
+test('retired third anniversary slots allow scoped manual unlock without inventing ownership or current activity',()=>{
+ const d=structuredClone(demo),before=project(d,[]),key='anniversary|thirdAnniversaryCupcake|winged';
+ const slots=before.decorCatalog.filter(v=>v.series==='thirdAnniversaryCupcake');
+ assert.equal(slots.length,7);
+ assert.ok(!slots.some(v=>v.species==='ice'));
+ for(const id of ['main','c1','c2'])assert.ok(!before.decorCollection[id].includes(key));
+ const r=act(d,[],{account:'c2',kind:'decorBatch',keys:[key]});
+ assert.ok(r.state.decorCollection.c2.includes(key));
+ assert.ok(!r.state.decorCollection.main.includes(key));
+ assert.ok(!r.state.decorCollection.c1.includes(key));
+ assert.deepEqual(r.state.current,before.current);
+});
+test('evidence-backed correction preserves events, is account scoped, undoable and allows future acquisition',()=>{
+ const d=structuredClone(demo),before=project(d,[]);
+ const a=act(d,[],{account:'main',kind:'decorBatch',keys:[k]});
+ const b=act(d,a.events,{account:'c1',kind:'decorBatch',keys:[k]});
+ const action={account:'main',kind:'decorBatch',keys:[],confirmedCorrection:true,corrections:[{key:k,evidence:'POCO verified historical slot locked'}]};
+ assert.throws(()=>act(d,b.events,{...action,confirmedCorrection:false}));
+ assert.throws(()=>act(d,b.events,{...action,corrections:[{key:k,evidence:''}]}));
+ const c=act(d,b.events,action);
+ assert.equal(c.events.length,3);
+ assert.deepEqual(c.events.slice(0,2),b.events);
+ assert.deepEqual(c.state.current,before.current);
+ assert.ok(!c.state.decorCollection.main.includes(k));
+ assert.ok(c.state.decorCollection.c1.includes(k));
+ assert.throws(()=>act(d,c.events,action));
+ const undone=act(d,c.events,{account:'main',kind:'undo',targetId:c.events.at(-1).id});
+ assert.ok(undone.state.decorCollection.main.includes(k));
+ const added=act(d,c.events,{account:'main',kind:'decorBatch',keys:[k]});
+ assert.ok(added.state.decorCollection.main.includes(k));
+ const future=structuredClone(d.snapshots.at(-1));future.at='2099-01-01T00:00:00Z';future.fullCensus={accounts:{main:{families:[{...v,ordinary:1}]}}};
+ d.snapshots.push(future);assert.ok(collectionProjection(d,c.events).main.includes(k));
+});
 test('confirmed seed decoration uses nested result and undo removes only its evidence',()=>{
  const e={kind:'seedDecorated',id:'s',account:'c2',color:['red','yellow','blue','purple','white','winged','rock','ice'].indexOf(v.species),decorResult:{status:'decorated',category:v.category,series:v.series}};
  assert.deepEqual(collectionProjection({snapshots:[]},[e]).c2,[k]);

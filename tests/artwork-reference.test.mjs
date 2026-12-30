@@ -8,7 +8,8 @@ const js=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES20
 const {artworkReference,ARTWORK_GALLERY}=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
 test('artwork references only link to Pikipedia and preserve unknown variant fallback',()=>{
  const refs=CATALOG.map(v=>artworkReference(v.category,v.series,v.species));
- assert.equal(refs.length,525);
+ assert.equal(refs.length,526);
+ assert.equal(artworkReference('battery','battery6','yellow').exact,false);
  assert.equal(refs.filter(x=>x.exact).length,484);
  assert.ok(refs.every(x=>new URL(x.url).origin==='https://www.pikminwiki.com'));
  assert.deepEqual(artworkReference('unknown','unknown','ice'),{url:ARTWORK_GALLERY,exact:false});

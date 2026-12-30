@@ -8,7 +8,7 @@ import {projectSmartAccount,candidateBlock} from '../src/smart-management.mjs';
 import {dailyWindow,dailyAnchor,buildDailyPlan} from './daily-plan.mjs';
 import {eventGroupCount,collectionReleasePolicy} from './release-policy.mjs';
 import {activitySeries,activitySeriesForLabel,activeActivitySeries} from '../src/activity-series.mjs';
-import {blankSeedDetails,normalizeSeedAction,applySeedDetails,validateSeedDetails,smartSeedBaseline} from './seed-provenance.mjs';
+import {blankSeedDetails,normalizeSeedAction,applySeedDetails,validateSeedDetails,smartSeedBaseline,normalizeInventoryReconcile} from './seed-provenance.mjs';
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, unlinkSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -131,6 +131,12 @@ function apply(a,marks,op,d){
       if(op.marked)marks.push(op.candidate);else marks.splice(marks.indexOf(op.candidate),1);
       delete a.eventEstimate;break;
     }
+    case 'inventoryReconcile': {
+      a.counts=[...op.counts];a.total=sum(a.counts);a.seedling=structuredClone(op.buckets);
+      marks.length=0;
+      delete a.currentEventMinimum;delete a.decorCounts;delete a.decorSeries;delete a.heartsTotals;delete a.eventEstimate;
+      break;
+    }
     case 'inventoryRelease': {
       assert(Number.isInteger(op.color)&&op.color>=0&&op.color<8&&Number.isInteger(op.quantity)&&op.quantity>0&&op.quantity<=a.counts[op.color]&&releaseKinds.includes(op.releaseDetail?.kind),'放生紀錄不符合庫存。',409);
       a.counts[op.color]-=op.quantity;a.total-=op.quantity;
@@ -243,9 +249,9 @@ function transactInternal(d,events,body,now,stateInput,acquisitionState){
     x={...x,currentEvent:activeActivitySeries(now).some(v=>v.id===series.id)};
   }
   const a=state.current.accounts[x.account];validateAccount(a,d);
-  if(x.kind==='release'&&d.lastAttempt?.ordinaryVariantCensus)fail('新版逐款盤點已存在，舊候選索引僅供查閱。',409);
-  const op=x.kind==='decorBatch'?normalizeDecorBatch(x,state):x.kind==='inventoryRelease'?normalizeInventoryRelease(x,state,resolved.review,resolved.goldReview):x.kind==='ordinaryRelease'?normalizeOrdinaryRelease(x,state):normalizeSeedAction(x,['seedIdentify','seedDecorated'].includes(x.kind)?null:normalizeAction(x,a,state.marks[x.account]),state);
-  if(op.kind==='decorBatch'&&!op.keys.length)return {events,state};
+  if(x.kind==='release'&&(d.lastAttempt?.ordinaryVariantCensus||state.smartChanges[x.account].some(e=>e.kind==='inventoryReconcile')))fail('新版逐款盤點已存在，舊候選索引僅供查閱。',409);
+  const op=x.kind==='inventoryReconcile'?normalizeInventoryReconcile(x,d,now,state):x.kind==='decorBatch'?normalizeDecorBatch(x,state):x.kind==='inventoryRelease'?normalizeInventoryRelease(x,state,resolved.review,resolved.goldReview):x.kind==='ordinaryRelease'?normalizeOrdinaryRelease(x,state):normalizeSeedAction(x,['seedIdentify','seedDecorated'].includes(x.kind)?null:normalizeAction(x,a,state.marks[x.account]),state);
+  if(op.kind==='decorBatch'&&!op.keys.length&&!op.corrections?.length)return {events,state};
   if(op.kind==='undo'){
     assert(state.latestUndo[op.account]===op.targetId||state.latestDecorUndo[op.account]===op.targetId,'只能復原該帳號最近一筆未復原操作。',409);
   }else if(op.kind==='release'&&state.marks[op.account].includes(op.candidate)===op.marked){
@@ -273,6 +279,8 @@ function transactBatch(d,events,body,now,state){
   }else{
     assert(Array.isArray(x.actions)&&x.actions.length>0&&x.actions.length<=(x.group==='all'?MAX_GLOBAL_ACTIONS:MAX_GROUP_ACTIONS),'批次操作數量超過上限。',400);
     actions=x.actions;
+    const censuses=actions.filter(a=>a?.kind==='inventoryReconcile');
+    if(censuses.length)assert(new Set(censuses.map(a=>a.account)).size===censuses.length&&actions.every(a=>a?.kind==='inventoryReconcile'||a?.kind==='decorBatch'),'完整實物盤點不得與尚未核對的遊戲操作混合。',409);
     const legacyAllowed=new Set(['collect','plant','hatch','completeRecommendation','inventoryRelease']);
     assert(actions.every(a=>a&&accountIds.includes(a.account)&&(x.group==='all'||a.account===x.account)),'批次帳號無效。',400);
     const recommendations=actions.filter(a=>a.kind==='completeRecommendation');

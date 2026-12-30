@@ -61,6 +61,25 @@ function result(x,color){
  assert(CATALOG.some(v=>v.category===x.category&&v.series===x.series&&v.kind!=='rare'),'稀有升級須另行核對，不在一般孵化登記內。',400);
  return {status:'decorated',category:x.category,series:x.series};
 }
+export function normalizeInventoryReconcile(x,d,now,state){
+ assert(x.confirmed===true&&x.completeCensus===true,'必須確認完整實物盤點。',400);
+ const observed=Date.parse(x.observedAt);
+ assert(Number.isFinite(observed)&&observed<=Date.parse(now)&&observed>=Date.parse(state.current.at||state.current.date),'盤點時間無效。',409);
+ assert(!state.history.some(e=>e.account===x.account&&!e.undone&&!e.archived&&Date.parse(e.at)>observed),'盤點後已有操作，請重新核對。',409);
+ assert(Array.isArray(x.counts)&&x.counts.length===8&&x.counts.every(n=>Number.isSafeInteger(n)&&n>=0)&&x.counts.reduce((a,b)=>a+b,0)<=d.capacity,'盤點庫存數量無效。',400);
+ assert(typeof x.evidence==='string'&&x.evidence.trim()&&x.evidence.length<=240,'需要盤點佐證。',400);
+ assert(Array.isArray(x.seeds)&&x.seeds.length<=d.seedCapacity+20,'盤點花苗數量無效。',400);
+ const buckets={stored:Array(8).fill(0),planted:Array(8).fill(0),gold:0,large:0,plantedGold:0,plantedLarge:0};
+ const seeds=x.seeds.map(s=>{
+  assert(s&&types.includes(s.seedType)&&stageValid(s.stage)&&typeof s.ready==='boolean'&&(!s.ready||s.stage==='planted')&&(s.seedType!=='normal'||colorValid(s.color)),'盤點花苗格式錯誤。',400);
+  const color=s.seedType==='normal'?s.color:null;
+  const checked=detail(s.detail,s.seedType,color);
+  if(s.seedType==='normal')buckets[s.stage][color]++;else buckets[s.stage==='stored'?s.seedType:s.seedType==='gold'?'plantedGold':'plantedLarge']++;
+  return {seedType:s.seedType,color,stage:s.stage,ready:s.ready,detail:checked};
+ });
+ assert(seeds.filter(s=>s.stage==='stored').length<=d.seedCapacity,'花苗盤點超過容量。',400);
+ return {account:x.account,kind:'inventoryReconcile',observedAt:new Date(observed).toISOString(),evidence:x.evidence.trim(),counts:[...x.counts],buckets,seeds,summary:'實物盤點校正（個體待核對）'};
+}
 export function normalizeSeedAction(x,op,state){
  if(x.kind==='seedIdentify'){
   assert(types.includes(x.seedType)&&stageValid(x.stage)&&(x.seedType!=='normal'||colorValid(x.color)),'請選擇現有花苗的類型、顏色及狀態。',400);
@@ -88,6 +107,14 @@ export function normalizeSeedAction(x,op,state){
 // Applied during replay BEFORE the legacy quantity update. Tagged records are a subset of the original bucket,
 // never extra seedlings. Any old client consuming an untracked seed must leave tracked seeds accounted for.
 export function applySeedDetails(a,items,op){
+ if(op.kind==='inventoryReconcile'){
+  for(const p of items){
+   if(stageValid(p.stage)){p.priorStage=p.stage;p.stage='reconciled';p.reconciledAt=op.at;}
+   else if(p.stage==='hatched'&&p.result?.status!=='decorated')p.identityUncertain=true;
+  }
+  for(const [i,s] of op.seeds.entries())items.push({...structuredClone(s),id:op.id+'-s'+(i+1),recordedAt:op.observedAt});
+  return;
+ }
  if(op.kind==='seedIdentify'||(op.kind==='collect'&&op.seedDetail)){
   const stage=op.kind==='collect'?'stored':op.stage;
   assert(types.includes(op.seedType)&&stageValid(stage),'花苗紀錄格式錯誤。');

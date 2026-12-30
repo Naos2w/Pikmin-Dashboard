@@ -120,7 +120,9 @@ test('collection cards show exact non-rare color slots and keep held, missing an
  assert.equal(slots.filter(s=>s.state==='held').length,7);
  assert.equal(slots.find(s=>s.species==='blue').state,'missing');
  const allSlots=cards.flatMap(c=>c.series.flatMap(s=>s.slots));
- assert.equal(allSlots.length,418);
+ assert.equal(allSlots.length,419);
+ assert.equal(cards.find(c=>c.id==='battery').series.length,8);
+ assert.ok(cards.find(c=>c.id==='battery').series.some(s=>s.id==='battery6'&&s.slots[0].state==='missing'));
  assert.equal(cards.length,43);
  assert.equal(cards.find(c=>c.id==='restaurant').series.length,1);
  assert.deepEqual(cards.find(c=>c.id==='rain').series.map(s=>s.slots.map(v=>v.species)),[['blue'],['blue'],['blue']]);

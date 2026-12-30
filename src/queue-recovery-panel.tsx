@@ -8,7 +8,7 @@ import {activitySeries} from './activity-series.mjs';
 const labels:Record<string,string>={collect:'取得',plant:'種植',hatch:'孵化',seedIdentify:'來源辨識',completeRecommendation:'推薦操作',release:'放生',ordinaryRelease:'放生',inventoryRelease:'放生',decorBatch:'補登飾品',seedDecorated:'培養完成'};
 const colors=['紅色','黃色','藍色','紫色','白色','羽翅','岩石','冰凍'];
 const types:Record<string,string>={normal:'普通',gold:'金色',large:'大型'};
-const stages:Record<string,string>={stored:'未種植',planted:'已種植',hatched:'已孵化'};
+const stages:Record<string,string>={stored:'未種植',planted:'已種植',hatched:'已孵化',reconciled:'已盤點替代'};
 const accounts=[{id:'main',name:'主帳號'},{id:'c1',name:'C1'},{id:'c2',name:'C2'}];
 function decorName(category?:string|null,series?:string|null){
  const cat=CATEGORIES.find(x=>x.id===category)?.name;
