@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Queue recovery fixture</title></head>
+<body>
+<main style="max-width:800px;margin:20px auto;padding:0 12px"><section id="root" class="panel seed-queue-panel global-queue-panel"></section></main>
+<script type="module">
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import '/src/style.css';
+import '/src/manual.css';
+import '/src/theme.css';
+import '/src/batch-seeds.css';
+import {QueueRecoveryPanel} from '/src/queue-recovery-panel.tsx';
+const fixture=await fetch('/__queue_recovery_fixture').then(r=>r.json());
+const root=createRoot(document.getElementById('root'));
+root.render(React.createElement(QueueRecoveryPanel,{...fixture,online:true,busy:false,onApply:(source,excluded,id,converted)=>{
+ document.body.dataset.applied=JSON.stringify({original:source.actions.length,excluded,converted});
+}}));
+</script>
+</body>
+</html>
