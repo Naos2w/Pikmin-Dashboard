@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {dailyWindow} from '../server/daily-plan.mjs';
+import {buildDailyStrategy} from '../server/daily-strategy.mjs';
 import {project,transact} from '../server/records.mjs';
 import {demo} from './fixtures/demo.mjs';
 import {readSnapshot,saveSnapshot} from '../server/daily-snapshot.mjs';
@@ -440,4 +441,21 @@ test('scoped gold pairs authorize only the reviewed groups with atomic completio
  assert.equal(completed.state.current.accounts.main.total,a.total-2);assert.equal(completed.state.dailyPlan.accounts.main.strategy.goldReview.length,0);
  const unknown=send(d,result.events,'gold-scope-unknown',{account:'main',kind:'inventoryRelease',confirmed:true,color:3,quantity:1,releaseDetail:{kind:'unknown'}},now);
  assert.equal(unknown.state.dailyPlan.accounts.main.strategy.goldReview.length,0);
+});
+test('scoped gold review shares physical per-color budget and excludes duplicate pending or historical groups',()=>{
+ const now=new Date(t('10:00')),counts=[40,40,42,40,40,40,40,19],targets=[40,40,40,20,40,15,40,15];
+ const pair=series=>({color:2,category:'roadside',series,candidate:{favorite:false,goldStage:1,description:'fixture'},keeper:{favorite:true,goldStage:3}});
+ const changes=[{id:'census',kind:'inventoryReconcile'},{id:'review',kind:'goldRosterReview',censusId:'census',observedAt:now.toISOString(),groups:[pair('coin'),pair('greenSticker')]}];
+ const members=[{id:'p1',ordinal:1,species:'blue',category:'roadside',series:'coin',classification:'ordinary',heartSlots:4,goldProgress:true,favorite:true},{id:'p2',ordinal:2,species:'blue',category:'roadside',series:'coin',classification:'ordinary',heartSlots:4,goldProgress:true,favorite:false}];
+ const projection={partialReview:true,account:{planted:0,roster:members,seedlings:[],uncertainSpecies:[],unresolvedGroups:[]},families:[{species:'blue',category:'roadside',series:'coin',ordinary:2}]};
+ const base={projection,counts,targets,capacity:300,reserve:10,changes,policy:{elementMinimum:40},now,goldReviewEnabled:true,release:[]};
+ const all=buildDailyStrategy(base);
+ assert.equal(all.goldReviewCount,2);
+ assert.equal(new Set(all.goldReview.map(r=>r.series)).size,2);
+ const pending={status:'pending',kind:'releaseGroup',group:{species:'blue',category:'roadside',series:'coin'}};
+ const constrained=buildDailyStrategy({...base,release:[pending]});
+ assert.equal(constrained.goldReviewCount,1);
+ assert.equal(constrained.goldReview[0].series,'greenSticker');
+ const guarded=buildDailyStrategy({...base,counts:[40,40,41,40,40,40,40,19],release:[pending],projection:{...projection,account:{...projection.account,uncertainSpecies:['blue']}}});
+ assert.equal(guarded.goldReviewCount,0);
 });

@@ -20,12 +20,14 @@ export function buildDailyStrategy({projection,counts,targets,capacity,reserve,r
  const a=projection.account,free=Math.max(0,capacity-counts.reduce((n,x)=>n+x,0)),planted=a.planted;
  const nowNeed=Math.max(0,reserve-free),afterHatchNeed=Math.max(0,reserve+planted-free);
  const limits=Object.fromEntries(colors.map((c,i)=>[c,Math.max(0,counts[i]-Math.max(targets[i],element.has(c)?policy?.elementMinimum??40:0))]));
+ const physicalLimits={...limits};
  const guarded=new Set(a.uncertainSpecies??[]),unknown=new Set(a.unresolvedGroups??[]);
  for(const c of guarded)limits[c]=0;
  const pending=release.filter(r=>r.status==='pending'),pendingIds=new Set(),pendingGroups=new Map();
  for(const r of pending){
   const c=r.kind==='releaseGroup'?r.group:r.candidate;
   limits[c.species]=Math.max(0,limits[c.species]-1);
+  physicalLimits[c.species]=Math.max(0,physicalLimits[c.species]-1);
   if(r.kind==='releaseGroup')pendingGroups.set(key(c),(pendingGroups.get(key(c))??0)+1);
   else pendingIds.add(c.id);
  }
@@ -41,7 +43,7 @@ export function buildDailyStrategy({projection,counts,targets,capacity,reserve,r
  const add=(list,r,meta,budget,counted,tier=counted?'check':'protected')=>{
   if((budget[r.species]??0)<=0||(counted&&remaining<=0))return false;
   list.push({id:meta.prefix+':'+r.id,species:r.species,category:r.category,label:meta.label,held:meta.held,quantity:1,tier,releaseDetail:{candidateId:r.id,kind:meta.prefix==='bare'?'unadorned':meta.prefix==='past'?'event':'ordinary',category:r.category,series:r.series??null},...evidence(r),keeperOrdinals:meta.keeperOrdinals??[],reason:meta.reason});
-  budget[r.species]--;if(counted)remaining--;return true;
+  budget[r.species]--;if(counted){physicalLimits[r.species]--;remaining--;}return true;
  };
  // A four-slot reading can include a partial fourth red heart. The user
  // permits exact duplicates with no gold for second-tier review. A completed
@@ -99,19 +101,21 @@ export function buildDailyStrategy({projection,counts,targets,capacity,reserve,r
   // Independently verified pairs can bypass only the stale individual guard.
   // No historical count, candidate ID or unrelated group is rehabilitated.
   if(projection.partialReview){
-   const scopedLimits=Object.fromEntries(colors.map((c,i)=>[c,Math.max(0,counts[i]-Math.max(targets[i],element.has(c)?policy?.elementMinimum??40:0))]));
+   const scopedLimits=physicalLimits;
    for(const g of scopedGoldReviews(changes)){
     const species=colors[g.color],v=variants.get(key({...g,species}));
-    if(remaining<=0||scopedLimits[species]<=0||!v||v.kind!=='ordinary'||!['A','B','C'].includes(difficulty(g.category)))continue;
+    const groupKey=key({...g,species});
+    if(remaining<=0||scopedLimits[species]<=0||pendingGroups.has(groupKey)||priorGroups.has(groupKey)||!v||v.kind!=='ordinary'||!['A','B','C'].includes(difficulty(g.category)))continue;
     goldReview.push({id:'verified-gold-group:'+g.reviewId+':'+key({...g,species}),scopedReviewId:g.reviewId,species,category:g.category,series:g.series,label:v.name,difficulty:difficulty(g.category),held:2,goldKnown:2,quantity:1,heldAfter:1,observedAt:g.observedAt,reason:g.candidate.description});
-    scopedLimits[species]--;remaining--;
+    scopedLimits[species]--;limits[species]=Math.max(0,limits[species]-1);priorGroups.add(groupKey);remaining--;
    }
   }
   for(const {f,v,d,max,gold} of groups){
-   const quantity=Math.min(max,limits[f.species],remaining);
+   if(priorGroups.has(key(f)))continue;
+   const quantity=Math.min(max,limits[f.species],physicalLimits[f.species],remaining);
    if(quantity<=0)continue;
    goldReview.push({id:'gold-group:'+key(f),species:f.species,category:f.category,series:f.series,label:v.name,difficulty:d,held:f.ordinary,goldKnown:gold,quantity,heldAfter:f.ordinary-quantity,reason:'第三順位：同色同普通飾品已重複，兩隻以上已開始金心；遊戲內確認非最愛、保留實際金心最高的同款個體，完成後用自訂放生登記。'});
-   limits[f.species]-=quantity;remaining-=quantity;
+   limits[f.species]-=quantity;physicalLimits[f.species]-=quantity;remaining-=quantity;
   }
  }
  // Remaining candidates beyond the capacity target are intentionally omitted.
