@@ -135,17 +135,25 @@ export function buildDailyStrategy({projection,counts,targets,capacity,reserve,r
  const growGroups=new Set(),growth=grow.filter(r=>{const k=source(r);if(growGroups.has(k))return false;growGroups.add(k);return true;});
  const seedGroups=new Set([...growGroups,...(projection.pendingGroups??[])]);
 
- const seedEventRank=s=>s.category==='event'?(active.has(activitySeriesForLabel(s.series)?.id)?0:2):1;
+ const knownEventSeed=s=>activitySeriesForLabel(s.series);
+ const missingEvent=s=>{
+  const series=knownEventSeed(s);
+  if(!series||!Array.isArray(a.history))return [];
+  const knownColor=s.knownSpecies??s.species;
+  return series.colors.map(c=>colors[c]).filter(species=>(!colors.includes(knownColor)||species===knownColor)&&!a.history.includes(key({category:series.category,series:series.id,species})));
+ };
+ const pastEventSeed=s=>activityCatalogVersion()>=5&&s.category==='event'&&!active.has(knownEventSeed(s)?.id)&&knownEventSeed(s)&&knownEventSeed(s).end<new Date(new Date(now).getTime()+8*3600000).toISOString().slice(0,10)&&missingEvent(s).length>0;
+ const seedEventRank=s=>activityCatalogVersion()<5?(s.category==='event'?(active.has(knownEventSeed(s)?.id)?0:2):1):s.category==='event'?(active.has(knownEventSeed(s)?.id)?0:pastEventSeed(s)?1:3):2;
  const collectionPriority=s=>{
   if(activityCatalogVersion()<5||seedEventRank(s)!==0||!Array.isArray(a.history))return 0;
-  const series=activitySeriesForLabel(s.series),missing=series.colors.map(c=>colors[c]).filter(species=>!a.history.includes(key({category:series.category,series:series.id,species})));
-  return colors.includes(s.species)?(missing.includes(s.species)?0:2):missing.length?1:2;
+  const knownColor=s.knownSpecies??s.species,missing=missingEvent(s);
+  return colors.includes(knownColor)?(missing.length?0:2):missing.length?1:2;
  };
  const seeds=[...a.seedlings].sort((x,y)=>(x.planted?0:1)-(y.planted?0:1)||seedEventRank(x)-seedEventRank(y)||collectionPriority(x)-collectionPriority(y)||seedRank(x)-seedRank(y)||x.id.localeCompare(y.id)).filter(s=>{
   if(s.planted||s.category==='event')return true;
   if(!highValue(s)||s.category==='themePark'||!projection.partialReview&&guarded.has(s.species)||unknown.has(source(s))||seedGroups.has(source(s)))return false;
   seedGroups.add(source(s));return true;
- }).map(s=>({id:s.id,species:s.species,category:s.category,label:s.label,series:s.series,difficulty:s.difficulty,missing:s.missing,planted:s.planted,ready:s.ready,action:s.planted?'hatch':s.category==='event'?(seedEventRank(s)===0?'event':'eventReview'):'plant'}));
+ }).map(s=>({id:s.id,species:s.species,category:s.category,label:s.label,series:s.series,difficulty:s.difficulty,missing:s.missing,planted:s.planted,ready:s.ready,action:s.planted?'hatch':s.category==='event'?(seedEventRank(s)===0?'event':pastEventSeed(s)?'pastEvent':'eventReview'):'plant'}));
  // Active-event training is separate from ordinary gap-filling. Existing gold
  // progress has unknown completeness, so it is reviewed rather than called weak.
  const eventGrowth=[];
@@ -157,9 +165,13 @@ export function buildDailyStrategy({projection,counts,targets,capacity,reserve,r
   eventGrowth.push({id:'event:'+r.id,species:r.species,category:r.category,label:series.label,ordinal:r.ordinal,stage,hearts:Number.isFinite(r.hearts)?r.hearts:null,origin:'盤點個體',observedAt:a.observedAt});
  }
  for(const i of items){
-  if(i.stage!=='hatched'||i.identityUncertain||!i.currentEvent||!Number.isInteger(i.hatchedColor)||!colors[i.hatchedColor]||guarded.has(colors[i.hatchedColor]))continue;
+  const currentRules=activityCatalogVersion()>=5;
+  if(i.stage!=='hatched'||i.identityUncertain||!(i.currentEvent||currentRules&&i.eventSeries)||!Number.isInteger(i.hatchedColor)||!colors[i.hatchedColor])continue;
   const series=activeSeries.find(s=>s.id===i.eventSeries);
-  if(!series||!series.colors.includes(i.hatchedColor)||changes.some(e=>e.kind==='inventoryRelease'&&e.color===i.hatchedColor&&(e.releaseDetail?.kind==='unknown'||e.releaseDetail?.kind==='event'&&(!e.releaseDetail.series||e.releaseDetail.series===series.id))))continue;
+  const hatchIndex=currentRules?changes.findIndex(e=>e.kind==='hatch'&&(e.id===i.hatchRecordId||e.seedId===i.id)&&e.eventSeries===i.eventSeries):-1;
+  if(guarded.has(colors[i.hatchedColor])&&hatchIndex<0)continue;
+  const subsequent=hatchIndex>=0?changes.slice(hatchIndex+1):changes;
+  if(!series||!series.colors.includes(i.hatchedColor)||subsequent.some(e=>currentRules&&['inventoryReconcile','release'].includes(e.kind)||e.kind==='inventoryRelease'&&e.color===i.hatchedColor&&(e.releaseDetail?.kind==='unknown'||e.releaseDetail?.kind==='event'&&(!e.releaseDetail.series||e.releaseDetail.series===series.id))))continue;
   eventGrowth.push({id:'event-hatch:'+i.id,species:colors[i.hatchedColor],category:series.category,label:series.label,stage:'new',hearts:null,origin:'已同步孵化；確認當前心數'});
  }
  const stages={red:0,new:1,gold:2,verify:3};

@@ -27,3 +27,26 @@ test('known transition shortages prioritize reachable useful missing decor, neve
  assert.equal(p.shortlist.length,2);assert.ok(p.shortlist.every(r=>r.species==='ice'&&r.category!=='themePark'&&r.difficulty!=='C'));
 });
 
+
+test('transition uses verified groups after reconciliation and does not restore stale identities',()=>{
+ const data={now:'2027-01-01T10:00:00+08:00',counts:[44,42,45,26,40,33,40,23],minimums:[40,40,40,20,40,15,40,15],collectionKeys:['holiday|ornament2025|winged'],census:{eventVariants:[{category:'holiday',series:'ornament2025',species:'winged',count:5},{category:'halloween',series:'halloweenLight',species:'purple',count:4},{category:'newYear',series:'osechi',species:'red',count:3}]},changes:[{id:'r',kind:'inventoryReconcile'},{kind:'rosterReview',censusId:'r',groups:[{kind:'event',category:'holiday',series:'ornament2025',color:5,count:4,expected:5},{kind:'roadsideAggregate',color:2,count:5,expected:4}]},{kind:'hatch',color:5,decorResult:{status:'unadorned'}},{kind:'hatch',color:0,eventSeries:'wagashi',currentEvent:true}]};
+ const m=summarizeAccount(data);
+ assert.deepEqual(m.ordinary,Array(8).fill(null));
+ assert.deepEqual(m.transition.bounds[5],{min:1,max:29});
+ assert.equal(m.transition.bounds[2].min,5);
+ assert.equal(m.transition.history.find(r=>r.series==='ornament2025').confirmed,4);
+ assert.equal(m.transition.history.find(r=>r.series==='ornament2025').reviewMax,3);
+ assert.equal(m.transition.history.find(r=>r.series==='halloweenLight').confirmed,0);
+ assert.ok(!m.transition.history.some(r=>r.series==='osechi'));
+ assert.equal(m.activeEventCount,1);
+ assert.equal(m.transition.activeGroups[0].series,'wagashi');
+ const after=summarizeAccount({...data,changes:[...data.changes,{kind:'inventoryRelease',color:5,quantity:1,releaseDetail:{kind:'unknown'}}]});
+ assert.equal(after.transition.history.find(r=>r.series==='ornament2025').confirmed,0);
+ assert.deepEqual(after.transition.bounds[5],{min:0,max:33});
+});
+test('no new activity or historical group may bypass per-color floors',()=>{
+ const m=summarizeAccount({now:'2027-01-01T08:00:00+08:00',counts:[40,40,40,20,40,15,40,15],minimums:[40,40,40,20,40,15,40,15],census:{eventVariants:[{category:'holiday',series:'handbell',species:'red',count:8},{category:'newYear',series:'wagashi',species:'winged',count:4}]}});
+ assert.equal(m.transition.history[0].reviewMax,0);
+ assert.equal(m.transition.activeGroups[0].reviewMax,0);
+ assert.deepEqual(m.transition.bounds[0],{min:32,max:32});
+});

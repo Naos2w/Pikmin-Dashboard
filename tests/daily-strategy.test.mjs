@@ -171,5 +171,15 @@ test('current event pots with not-confirmed colors outrank confirmed colors',()=
  const input=make({now:'2027-01-01T10:00:00+08:00'});
  input.projection.account.history=['newYear|wagashi|red'];
  input.projection.account.seedlings=[{id:'a',species:'red',category:'event',series:'日式點心',planted:false},{id:'b',species:'blue',category:'event',series:'日式點心',planted:false},{id:'c',species:'gold',category:'event',series:'日式點心',planted:false},{id:'d',species:'gold',category:'event',series:'手搖鈴',planted:false}];
- assert.deepEqual(buildDailyStrategy(input).seeds.map(s=>[s.id,s.action]),[['b','event'],['c','event'],['a','event'],['d','eventReview']]);
+ assert.deepEqual(buildDailyStrategy(input).seeds.map(s=>[s.id,s.action]),[['b','event'],['c','event'],['a','event'],['d','pastEvent']]);
+});
+
+test('new recorded event hatch can be trained after reconciliation without rehabilitating old identities',()=>{
+ const input=make({now:'2027-01-01T10:00:00+08:00'});
+ input.projection.account.uncertainSpecies=['blue'];
+ input.items=[{id:'seed',hatchRecordId:'fresh',stage:'hatched',currentEvent:true,eventSeries:'wagashi',hatchedColor:2}];
+ input.changes=[{kind:'inventoryReconcile'},{id:'fresh',kind:'hatch',seedId:'seed',eventSeries:'wagashi',color:2}];
+ assert.deepEqual(buildDailyStrategy(input).eventGrowth.map(r=>r.id),['event-hatch:seed']);
+ input.changes.push({kind:'inventoryRelease',color:2,releaseDetail:{kind:'unknown'},quantity:1});
+ assert.equal(buildDailyStrategy(input).eventGrowth.length,0);
 });
