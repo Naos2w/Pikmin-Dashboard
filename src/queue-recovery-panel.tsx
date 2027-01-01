@@ -27,7 +27,7 @@ function describe(a:SingleRecordAction,state:SyncState<any,any>){
   if(item?.detail)parts.push(decorName(item.detail.category,item.detail.series));
  }
  if('recommendationId' in a){
-  const match=/^(?:gold-group:|release-group:(?:ordinary|event):)([^|]+)\|([^|]+)\|([^|:]+)/.exec(a.recommendationId);
+  const match=/^(?:gold-group:|release-group:(?:ordinary|event|verified-event):)([^|]+)\|([^|]+)\|([^|:]+)/.exec(a.recommendationId);
   if(match){
    const col=['red','yellow','blue','purple','white','winged','rock','ice'].indexOf(match[3]);
    parts[0]='推薦放生';parts.push(colors[col]??match[3],decorName(match[1],match[2]));
@@ -39,7 +39,7 @@ function describe(a:SingleRecordAction,state:SyncState<any,any>){
  return parts.filter(Boolean).join(' · ');
 }
 function reason(a:SingleRecordAction,message?:string){
- if(message?.includes('昨日推薦已過期'))return '昨日推薦已到期，不能直接登記為今天的推薦。';
+ if(message?.includes('昨日推薦已過期'))return '原推薦已到期，不能當作今日推薦送出。請核對在遊戲實際完成的項目及另一裝置的紀錄。';
  if(message?.includes('指定花苗不在'))return '這株花苗的目前狀態與原本操作不符，可能已在另一台裝置處理。';
  if(message?.includes('雲端已有'))return '雲端已有相同日期及推薦的紀錄，可能重複登記。';
  return message||'';
@@ -81,7 +81,7 @@ export function QueueRecoveryPanel({state,source,busy,online,onApply}:{state:Syn
     const done=r.status!=='conflict';
     return <article key={r.index} className={'recovery-card '+(done?'is-resolved':'')} aria-label={describe(a,state)}>
      <div className="recovery-card-title"><strong>{suggestion?describe(suggestion,state):describe(a,state)}</strong><span className={'recovery-chip '+(done?'done':'pending')}>{r.status==='excluded'?'已略過':r.status==='valid'?'已保留':'待處理'}</span></div>
-     {!done&&<><p className="recovery-reason">{reason(a,r.message)}</p>{r.message?.includes('指定花苗')&&cloudComparison(a,state)}<p className="recovery-hint">{suggestion?'若確定已在遊戲完成且手機尚未登記，選擇保留並轉為一般操作。':'若手機已登記，或需要回遊戲確認，請略過本次同步；原始紀錄仍會保留在備份。'}</p></>}
+     {!done&&<><p className="recovery-reason">{reason(a,r.message)}</p>{r.message?.includes('指定花苗')&&cloudComparison(a,state)}<p className="recovery-hint">{suggestion?'若確定已在遊戲完成且手機尚未登記，選擇保留並轉為一般操作。':'若手機已登記，請略過本次同步。如確定遊戲已完成但尚未登記，先記下原始款式，略過後以實際操作重新登記；原始紀錄保留在備份。'}</p></>}
      {done?<div className="recovery-card-actions"><span>{r.status==='excluded'?'不加入這次同步（保留備份）':'納入這次同步'}</span>{decisions[r.index]&&<button className="recovery-text-button" disabled={busy} onClick={()=>decide(r.index,null)}>取消處理</button>}</div>:<div className="recovery-card-actions">{suggestion&&!converted.includes(r.index)&&<button className="primary-action" disabled={busy} onClick={()=>decide(r.index,'convert')}>保留為實際操作</button>}<button className="refresh" disabled={busy} onClick={()=>decide(r.index,'skip')}>略過本次同步</button>{converted.includes(r.index)&&<button className="recovery-text-button" disabled={busy} onClick={()=>decide(r.index,null)}>取消轉換</button>}</div>}
      <details className="recovery-technical"><summary>原始操作資訊</summary><p>{'planDate' in a?a.planDate:''} {'recommendationId' in a?a.recommendationId:'seedId' in a?a.seedId:describe(a,state)}</p></details>
     </article>;

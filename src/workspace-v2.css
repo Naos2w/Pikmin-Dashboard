@@ -318,3 +318,13 @@
 .review-check-guide{font-size:12px;line-height:1.5;color:var(--secondary);margin:6px 0 12px}
 .release-batch-caption{display:flex;justify-content:space-between;align-items:center;margin:14px 0 0;font-size:13px}
 @media(max-width:440px){.review-choice:has(.review-check){grid-template-columns:26px auto minmax(0,1fr)}.review-choice:has(.review-check)>.strategy-status{grid-column:3;justify-self:start}}
+
+/* Current interface: keep selection and the one global commit within reach. */
+.daily-expand{align-self:stretch;margin:8px 0;min-height:44px}
+.batch-select-bar{position:sticky;top:8px;z-index:2}
+.v2-sync-dock{position:fixed;z-index:29;right:24px;bottom:20px;display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:0 4px 24px var(--shadow);max-width:calc(100vw - 48px)}
+.sync-dock-details{display:grid;text-align:left;gap:3px;background:none;border:0;color:var(--text);cursor:pointer;padding:4px;min-height:44px}
+.sync-dock-details small{font-size:12px;color:var(--muted)}
+.v2-sync-dock .primary-action{min-height:44px;white-space:nowrap}
+.v2-shell.has-sync-dock{padding-bottom:110px}
+@media(max-width:760px){.v2-sync-dock{bottom:calc(70px + env(safe-area-inset-bottom,0px));right:12px;left:12px;max-width:none;justify-content:space-between}.v2-shell.has-sync-dock{padding-bottom:calc(180px + env(safe-area-inset-bottom,0px))}}
