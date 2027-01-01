@@ -76,3 +76,14 @@ export function collectionCards(families,{uncertainSpecies=[],unresolvedGroups=[
  }
  return [...cats.values()].map(c=>({...c,series:[...c.series.values()]}));
 }
+
+
+// Historical unlocks are independent of currently living roster evidence.
+export function applyCollectionOwnership(groups,owned,{event=false}={}){
+ if(!Array.isArray(owned))return groups;
+ const keys=new Set(owned);
+ return groups.map(c=>({...c,series:c.series.map(s=>({...s,slots:s.slots.map(v=>{
+  const k=(event?c.id:[c.id,s.id].join('|'))+'|'+v.species;
+  return {...v,state:keys.has(k)?'held':'missing',count:keys.has(k)&&v.state==='held'?v.count:null};
+ })}))}));
+}

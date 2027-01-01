@@ -1,5 +1,5 @@
 import React,{useState} from 'react';
-import {CATALOG,CATEGORIES,collectionCards} from './decor-catalog.mjs';
+import {CATALOG,CATEGORIES,collectionCards,applyCollectionOwnership} from './decor-catalog.mjs';
 import {SPECIES,SPECIES_LABEL,ACCOUNT_LABEL,type Species,type AuditAccountId} from './ordinary-audit-model';
 import {SpeciesIcon,DecorIcon,ArtworkLink} from './visual-icons';
 import './ordinary-audit.css';
@@ -57,7 +57,7 @@ export function FullCensusInventory({census,account,initialMode='held',release=f
 
 type CollectionSlot={species:string;state:'held'|'missing'|'unknown';count:number|null};
 type CollectionGroup={id:string;name:string;series:{id:string;name:string;slots:CollectionSlot[]}[];partial?:boolean};
-function eventCards(a:FullCensusAccount,changes:SmartChange[],items:SeedItem[],now:Date,unreliable:boolean):CollectionGroup[]{
+function eventCards(a:FullCensusAccount,changes:SmartChange[],items:SeedItem[],now:Date,unreliable:boolean,eventCatalog:{category:string;series:string;species:string;name:string}[]=[]):CollectionGroup[]{
  const groups=new Map<string,{category:string;id:string;name:string;counts:Map<string,number>;complete:boolean}>();
  const unknown=new Set<string>();
  const group=(category:string,series:string)=>{
@@ -67,6 +67,7 @@ function eventCards(a:FullCensusAccount,changes:SmartChange[],items:SeedItem[],n
  };
  for(const v of a.eventVariants){const g=group(v.category,v.series);g.counts.set(v.species,v.count)}
  for(const v of activeActivitySeries(now))group(v.category,v.id);
+ for(const v of eventCatalog){const g=group(v.category,v.series);if(!g.counts.has(v.species))g.counts.set(v.species,0);}
  const linked=new Map(items.map(i=>[i.id,i]));
  for(const e of changes){
   if(e.kind==='release'||e.kind==='ordinaryRelease'){SPECIES.forEach(s=>unknown.add(s));continue;}
@@ -87,17 +88,18 @@ function eventCards(a:FullCensusAccount,changes:SmartChange[],items:SeedItem[],n
   return {species,state,count:state==='held'?n:null};
  })}]}));
 }
-export function DecorCollectionGrid({census,account,uncertainSpecies=[],unresolvedGroups=[],unreliable=false,historical=false,changes=[],items=[]}:{census:FullCensus;account:AuditAccountId;uncertainSpecies?:string[];unresolvedGroups?:string[];unreliable?:boolean;historical?:boolean;changes?:SmartChange[];items?:SeedItem[]}){
+export function DecorCollectionGrid({census,account,uncertainSpecies=[],unresolvedGroups=[],unreliable=false,historical=false,changes=[],items=[],owned,eventCatalog=[]}:{census:FullCensus;account:AuditAccountId;uncertainSpecies?:string[];unresolvedGroups?:string[];unreliable?:boolean;historical?:boolean;changes?:SmartChange[];items?:SeedItem[];owned?:string[];eventCatalog?:{category:string;series:string;species:string;name:string}[]}){
  const [mode,setMode]=useState<'ordinary'|'event'>('ordinary'),[query,setQuery]=useState(''),[filter,setFilter]=useState<'all'|'missing'|'unknown'>('all');
  const a=census.accounts[account];
- const all:CollectionGroup[]=mode==='ordinary'?collectionCards(a.families,{uncertainSpecies,unresolvedGroups:[...(a.unresolvedGroups??[]),...unresolvedGroups],unreliable}):eventCards(a,changes,items,historical?new Date(census.reviewedThrough):new Date(),unreliable);
+ const raw:CollectionGroup[]=mode==='ordinary'?collectionCards(a.families,{uncertainSpecies,unresolvedGroups:[...(a.unresolvedGroups??[]),...unresolvedGroups],unreliable}):eventCards(a,changes,items,historical?new Date(census.reviewedThrough):new Date(),unreliable,eventCatalog);
+ const all:CollectionGroup[]=applyCollectionOwnership(raw,owned,{event:mode==='event'});
  const allSlots=all.flatMap(c=>c.series.flatMap(s=>s.slots)),count=allSlots.filter(s=>s.state==='held').length,missing=allSlots.filter(s=>s.state==='missing').length,unknown=allSlots.filter(s=>s.state==='unknown').length;
  const q=query.trim().toLowerCase(),rows=all.map(c=>({...c,series:c.series.filter(s=>(!q||[c.name,s.name,...s.slots.map(v=>SPECIES_LABEL[v.species as Species])].join(' ').toLowerCase().includes(q))) })).filter(c=>c.series.length&&(filter==='all'||c.series.some(s=>s.slots.some(v=>v.state===filter))));
- const stateLabel={held:'已持有',missing:'未觀察',unknown:'待核對'};
+ const stateLabel={held:owned?'已登錄':'已持有',missing:owned?'未登錄':'未觀察',unknown:'待核對'};
  return <section className="panel collection-grid-panel" aria-label="飾品圖鑑">
-  <div className="collection-grid-heading"><div><h2>{ACCOUNT_LABEL[account]}・飾品圖鑑</h2><p>{historical?'歷史盤點':'持有庫存與已同步紀錄'}，非遊戲曾解鎖圖鑑。</p></div><strong>{count}<small> / {allSlots.length} 款</small></strong></div>
-  <div className="collection-progress" aria-label={'已確認持有 '+count+' 款'}><i style={{width:(allSlots.length?100*count/allSlots.length:0)+'%'}}/></div>
-  <div className="collection-status-legend"><span className="is-held">✓ 已持有 {count}</span><span className="is-missing">— 未觀察 {missing}</span><span className="is-unknown">? 待核對 {unknown}</span></div>
+  <div className="collection-grid-heading"><div><h2>{ACCOUNT_LABEL[account]}・飾品圖鑑</h2><p>{owned?'已同步的歷史圖鑑；個體數量另依庫存盤點。':historical?'歷史盤點，非遊戲曾解鎖圖鑑。':'持有庫存與已同步紀錄，非遊戲曾解鎖圖鑑。'}</p></div><strong>{count}<small> / {allSlots.length} 款</small></strong></div>
+  <div className="collection-progress" aria-label={'已確認'+stateLabel.held+' '+count+' 款'}><i style={{width:(allSlots.length?100*count/allSlots.length:0)+'%'}}/></div>
+  <div className="collection-status-legend"><span className="is-held">✓ {stateLabel.held} {count}</span><span className="is-missing">— {stateLabel.missing} {missing}</span><span className="is-unknown">? 待核對 {unknown}</span></div>
   <div className="collection-controls"><div className="v2-subnav" role="group" aria-label="飾品類型"><button className={mode==='ordinary'?'active':''} aria-pressed={mode==='ordinary'} onClick={()=>{setMode('ordinary');setQuery('');setFilter('all')}}>一般飾品</button><button className={mode==='event'?'active':''} aria-pressed={mode==='event'} onClick={()=>{setMode('event');setQuery('');setFilter('all')}}>活動飾品</button></div><label className="collection-search"><span>搜尋飾品</span><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="餐廳、便利商店、廚師帽…"/></label><div className="v2-subnav" role="group" aria-label="收藏狀態">{(['all','missing','unknown'] as const).map(x=><button key={x} className={filter===x?'active':''} aria-pressed={filter===x} onClick={()=>setFilter(x)}>{x==='all'?'全部':x==='missing'?'只看缺款分類':'待核對'}</button>)}</div></div>
   {mode==='event'&&<p className="strategy-note">當期活動依已知系列顏色顯示；舊活動只列已有盤點證據的款式，不推定其他顏色缺少。</p>}
   <div className="collection-category-grid">{rows.map(c=>{
@@ -105,7 +107,7 @@ export function DecorCollectionGrid({census,account,uncertainSpecies=[],unresolv
    return <article className="collection-category-card" key={c.id}><header><DecorIcon category={mode==='event'?'event':c.id}/><div><h3>{c.name}</h3><small>{c.partial?'已盤點款式':held===slots.length?'已齊全':slots.some(s=>s.state==='unknown')?'有待核對':'未齊全'}</small></div><b>{held}/{slots.length}</b></header>{c.series.map(s=><div className="collection-series" key={s.id}>{(c.series.length>1||c.name!==s.name)&&<h4>{s.name}</h4>}<div className="collection-slots">{s.slots.map(v=><div key={v.species} className={'collection-slot is-'+v.state} aria-label={s.name+' '+SPECIES_LABEL[v.species as Species]+' '+stateLabel[v.state]+(v.count?' '+v.count+' 隻':'')} title={SPECIES_LABEL[v.species as Species]+' '+stateLabel[v.state]}><SpeciesIcon species={v.species}/><span>{SPECIES_LABEL[v.species as Species]}</span><small>{v.state==='held'?'✓'+(v.count&&v.count>1?' '+v.count:''):v.state==='missing'?'—':'?'}</small></div>)}</div></div>)}</article>
   })}</div>
   {!rows.length&&<p className="v2-empty">沒有符合條件的飾品分類。</p>}
-  <p className="strategy-note">不盤點稀有款；「未觀察」是現有證據尚未看到普通款，而非確定遊戲圖鑑未解鎖。</p>
+  <p className="strategy-note">{owned?'「未登錄」不代表遊戲尚未解鎖；已登錄圖鑑不因放生消失。':'不盤點稀有款；「未觀察」是現有證據尚未看到普通款，而非確定遊戲圖鑑未解鎖。'}</p>
  </section>;
 }
 

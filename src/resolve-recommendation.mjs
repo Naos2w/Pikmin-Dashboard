@@ -26,7 +26,8 @@ export function resolveRecommendation(x,state){
   }
   if(row.kind==='releaseGroup'){
     const g=row.group;
-    return {action:{account:x.account,kind:'inventoryRelease',color:species.indexOf(g.species),quantity:1,confirmed:true,releaseDetail:{kind:g.kind,category:g.category,series:g.series}}};
+    return {action:{account:x.account,kind:'inventoryRelease',color:species.indexOf(g.species),quantity:1,confirmed:true,releaseDetail:{kind:g.kind,category:g.category,series:g.series}},...(g.reviewed?{reviewedEventGroup:g}:{})};
   }
   return {action:{account:x.account,kind:'collect',seedType:'normal',color:species.indexOf(row.target.species),seedDetail:{category:row.target.category}}};
 }
+

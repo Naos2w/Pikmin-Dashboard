@@ -1,5 +1,5 @@
 import {CATALOG} from '../src/decor-catalog.mjs';
-import {activitySeries} from '../src/activity-series.mjs';
+import {activitySeries,activityCatalogVersion} from '../src/activity-series.mjs';
 import {candidateBlock,collectionAssessment,difficulty} from '../src/smart-management.mjs';
 
 // Per-account policy is stored in Neon, outside immutable census snapshots.
@@ -73,4 +73,33 @@ export function allocateReleaseRows(options,limit){
   if(rows.length>=limit)break;
  }
  return rows;
+}
+
+
+// A verified group can prove a minimum living count without identifying
+// individual bodies. Only known expired series, actual group evidence, and
+// the current per-colour floor can authorize this existing checklist path.
+export function reviewedEventOptions({changes,counts,policy,date}){
+ const budgets=Object.fromEntries(colors.map((s,i)=>[s,Math.max(0,counts[i]-Math.max(policy.minimums?.[i]??0,element.has(s)?policy.elementMinimum:0))]));
+ const groups=[];
+ if(activityCatalogVersion()<6||!policy.minimums)return {eligible:[],groups,budgets:Object.fromEntries(colors.map(s=>[s,0]))};
+ const census=changes.findLast(e=>e.kind==='inventoryReconcile');
+ const review=census&&changes.findLast(e=>e.kind==='rosterReview'&&e.censusId===census.id);
+ if(!review)return {eligible:[],groups,budgets};
+ for(const g of review.groups??[]){
+  const s=activitySeries(g.series),species=colors[g.color];
+  if(g.kind!=='event'||!s||s.category!==g.category||!s.colors.includes(g.color)||s.end>=date||!species||budgets[species]<=0)continue;
+  let n=g.count;
+  for(const e of changes.slice(changes.indexOf(review)+1)){
+   if(e.kind==='release'||e.kind==='ordinaryRelease'&&(e.color===undefined||e.color===g.color)){n=0;break;}
+   if(e.color!==g.color||e.kind!=='inventoryRelease')continue;
+   const d=e.releaseDetail;
+   if(!d||d.kind==='unknown'||d.kind==='event'&&(!d.category||!d.series)){n=0;break;}
+   if(d.kind==='event'&&d.category===g.category&&d.series===g.series)n-=e.quantity;
+  }
+  if(n<2||n>counts[g.color])continue;
+  groups.push({id:'verified-event:'+g.category+'|'+g.series+'|'+species,kind:'event',category:g.category,series:g.series,species,label:s.label,held:n,max:n-1,rank:element.has(species)?4:2,reviewed:true});
+ }
+ groups.sort((a,b)=>a.rank-b.rank||b.max-a.max||a.id.localeCompare(b.id));
+ return {eligible:[],groups,budgets};
 }

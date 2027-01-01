@@ -3,7 +3,7 @@ import type {ManagementAccount} from './management-summary.mjs';
 
 type DailyStatus='pending'|'done'|'verify'|'deferred';
 type DailyRow={id:string;status:DailyStatus;reason:string;completedAt?:string;eventId?:string};
-export type DailyRelease=DailyRow&({kind:'release';candidate:Candidate}|{kind:'releaseGroup';group:{id:string;kind:'ordinary'|'event';category:string;series:string;species:Candidate['species'];label:string;held:number;max:number};slot:number;slots:number});
+export type DailyRelease=DailyRow&({kind:'release';candidate:Candidate}|{kind:'releaseGroup';group:{id:string;kind:'ordinary'|'event';category:string;series:string;species:Candidate['species'];label:string;held:number;max:number;reviewed?:boolean};slot:number;slots:number});
 export type DailyAcquire=DailyRow&{kind:'acquire';target:AcquisitionRow};
 export type StrategyReview={id:string;species:Candidate['species'];category:string;label:string;held:number;ordinal?:number;hearts?:number;heartSlots?:number;favorite?:'nonFavorite'|'unknown';observedAt?:string;section?:string;row?:number;col?:number;keeperOrdinals?:number[];tier:'check'|'conditional'|'protected';reason:string;quantity:number};
 export type StrategyGrowth={id:string;species:Candidate['species'];category:string;label:string;difficulty:string;missing:string[];origin:string;ordinal?:number};

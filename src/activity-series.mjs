@@ -14,7 +14,7 @@ const JANUARY_2027=[
  {id:'osechi',label:'日式年菜',category:'newYear',colors:[0,1,2,3,4,5,6,7],start:'2027-01-01',end:'2027-01-31'},
  {id:'partyPopper2025',label:'2025派對拉炮',category:'newYear',colors:[0,1,2,3,4,5,6],start:'2027-01-01',end:'2027-01-31'}
 ];
-export const ACTIVITY_CATALOG_VERSION=5;
+export const ACTIVITY_CATALOG_VERSION=6;
 const periods=[{version:4,series:DECEMBER_2026},{version:5,series:JANUARY_2027}];
 let proofVersion=ACTIVITY_CATALOG_VERSION;
 export const activityCatalogVersion=()=>proofVersion;
