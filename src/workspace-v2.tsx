@@ -1,7 +1,6 @@
 import React,{useState} from 'react';
-import {ManagementOverview,ActivityOverview,TransitionReleaseReference,type InventoryTotals} from './management-overview';
+import {ManagementOverview,ActivityOverview,type InventoryTotals} from './management-overview';
 import {DailyStrategyPanel,ReleaseReviewList,PlantRecommendation} from './daily-strategy';
-import {groupSpecies} from './roster-review.mjs';
 import {CATEGORIES} from './decor-catalog.mjs';
 import {SPECIES_LABEL,type Species} from './ordinary-audit-model';
 import {DecorIcon,SpeciesIcon} from './visual-icons';
@@ -96,7 +95,6 @@ function DailyChecklist({plan,account,editable,lastUndo,latestOperation,pendingA
     {!showRows(p.release).length&&!reviewTotal&&!goldReviewTotal&&<Empty>{(strategy?.afterHatchNeed??p.releaseNeeded)?'目前沒有符合保留規則的候選。':'已達空間目標，暫不放生。'}</Empty>}
     {queuedInventoryRecommendations.length>0&&<p className="notice">{queuedInventoryRecommendations.length} 項推薦放生已加入庫存待同步清單。</p>}{archived(p.release)}
     {!strategy&&p.releaseShortfall>0&&<p className="daily-check-note"><WorkspaceIcon name="info"/><span>仍缺 {p.releaseShortfall} 格空間，暫無足夠安全候選，先延後孵化。</span></p>}
-    <TransitionReleaseReference plan={plan} account={account}/>
     {customRelease}
    </TaskCard>
    {strategy&&<TaskCard icon="seed" title="推薦種植" count={strategy.seeds.filter(r=>!r.planted&&r.action!=='eventReview').length} unit="株" desc="當期活動、舊活動缺款、常駐補缺依序安排。" more="開啟種植管理" onMore={()=>onRecord({kind:'plant'})}><PlantRecommendation s={strategy}/></TaskCard>}
@@ -115,7 +113,6 @@ function DailyChecklist({plan,account,editable,lastUndo,latestOperation,pendingA
 }
 export function TodayWorkspace({a,projection,stale,editable,total,capacity,items,plan,inventory,account,latestOperation,lastUndo,pendingAction,onComplete,onUndo,onCollection,onRecord,customRelease,queuedSeedRecommendations=[],queuedInventoryRecommendations=[]}:{a:SmartAccount;projection:SmartProjection|null;stale:boolean;editable:boolean;total:number;capacity:number;items:SeedItem[];plan?:DailyPlan|null;inventory?:InventoryTotals;account:AccountId;latestOperation?:RecordEntry;lastUndo?:string|null;pendingAction:RecordAction|null;onComplete:(action:RecordAction)=>Promise<boolean>;onUndo:(id:string)=>void;onCollection:(mode:CollectionMode,filter?:string)=>void;onRecord:(prefill?:RecordPrefill)=>void;customRelease?:React.ReactNode;queuedSeedRecommendations?:string[];queuedInventoryRecommendations?:string[]}){
  return <><div className="v2-page-title"><div><h2>帳號管理</h2></div><button className="v2-primary" disabled={!editable} onClick={()=>onRecord()}>種植管理</button></div>
- {projection?.partialReview&&<section className="panel" aria-label="局部核對狀態"><h3>部分個體待核對</h3><p>庫存、圖鑑與花盆已同步，可依圖鑑規劃種植及取得。未核對的舊候選不列入放生推薦；實機確認的同款重複候選會單獨顯示。取得前請確認遊戲內沒有同來源待培養個體。</p><ul>{projection.partialReview.groups.map(g=><li key={[g.category,g.series,g.color].join('|')}>{speciesName(groupSpecies(g.color)??'')} · {({ornament2025:'2025 裝飾球',handbell:'手鐘',fifthAnniversaryToyJewelry:'五週年玩具飾品',roadsideSticker:'路邊貼紙（未核實細款）'} as Record<string,string>)[g.series]??g.series}：{g.expected} → {g.count} 隻</li>)}</ul>{projection.partialReview.invalidated>0&&<p>{projection.partialReview.invalidated} 組在盤點後有異動，待重新核對。</p>}</section>}
  {!projection?.partialReview&&!!a.uncertainSpecies?.length&&<p className="notice">{a.uncertainSpecies.map(speciesName).join('、')} 飾品待核對；其他顏色繼續分析。</p>}
  <ManagementOverview plan={plan} account={account} capacity={capacity} inventory={inventory}/>
  {stale?<section className="panel v2-stale"><h3>資料需要核對</h3><p>庫存仍可查看；暫停未核實的推薦。</p><button className="refresh" onClick={()=>onCollection('roster')}>查看飾品圖鑑</button>{customRelease}</section>:plan?<DailyChecklist key={account+'|'+plan.date+'|'+plan.baseKey+'|'+plan.revision} plan={plan} account={account} editable={editable} lastUndo={lastUndo} latestOperation={latestOperation} pendingAction={pendingAction} onComplete={onComplete} onUndo={onUndo} onCollection={onCollection} onRecord={onRecord} customRelease={customRelease} queuedSeedRecommendations={queuedSeedRecommendations} queuedInventoryRecommendations={queuedInventoryRecommendations}/>:<p className="notice">每日建議尚未取得，請更新資料。</p>}

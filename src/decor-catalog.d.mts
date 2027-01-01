@@ -13,3 +13,5 @@ export function isCatalogVariant(category:string,series:string,color?:number|nul
 export type CollectionCardSlot={species:CatalogSpecies;state:'held'|'missing'|'unknown';count:number|null};
 export type CollectionCard={id:string;name:string;series:{id:string;name:string;slots:CollectionCardSlot[]}[]};
 export function collectionCards(families:import('./full-census').FamilyRow[],options?:{uncertainSpecies?:string[];unresolvedGroups?:string[];unreliable?:boolean}):CollectionCard[];
+
+export function applyCollectionOwnership<T extends {id:string;series:{id:string;slots:{species:string;state:'held'|'missing'|'unknown';count:number|null}[]}[]}>(groups:T[],owned?:string[],options?:{event?:boolean}):T[];

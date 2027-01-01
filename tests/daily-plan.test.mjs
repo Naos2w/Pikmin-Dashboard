@@ -82,7 +82,7 @@ test('compact connector proof matches the original full plan and only replaces s
  assert.match(out.sql,/WHERE singleton=true AND revision=0 AND xmin::text='123' RETURNING revision$/);
  const saved=JSON.parse(out.sql.split('$pikmin_compact$')[1]);
  assert.equal(saved.sourceHash,ledger.dailyStrategySnapshot.sourceHash);
- assert.equal(saved.decorProjectionVersion,5);
+ assert.equal(saved.decorProjectionVersion,6);
  assert.deepEqual(saved.plan,JSON.parse(JSON.stringify(plan(d,[],t('23:00')))));
  assert.ok(readSnapshot(d,{...ledger,dailyStrategySnapshot:saved},t('23:01')));
  assert.throws(()=>prepareCompact({...row,payload:{...row.payload,cache:{...row.payload.cache,sourceHash:'0'.repeat(64)}}},now),/Source\/cache proof/);
@@ -104,7 +104,7 @@ test('legacy decor cache is never served by the new projection but can be proven
  const out=prepareCompact(row,t('23:00'));
  assert.equal(out.status,'ready');
  const next=JSON.parse(out.sql.split('$pikmin_compact$')[1]);
- assert.equal(next.decorProjectionVersion,5);
+ assert.equal(next.decorProjectionVersion,6);
  assert.deepEqual(next.plan,JSON.parse(JSON.stringify(project(d,events,t('23:00')).dailyPlan)));
  assert.ok(readSnapshot(d,{...ledger,dailyStrategySnapshot:next},t('23:01')));
  const bad=structuredClone(row);bad.payload.cache.decorProjectionVersion=99;
@@ -470,8 +470,28 @@ test('January activity catalog migrates a v4 January cache using the genuine old
  const row=compactFixture(d,ledger),out=prepareCompact(row,now);
  assert.equal(out.status,'ready');
  const next=JSON.parse(out.sql.split('$pikmin_compact$')[1]);
- assert.equal(next.decorProjectionVersion,5);
+ assert.equal(next.decorProjectionVersion,6);
  assert.equal(next.sourceHash,ledger.dailyStrategySnapshot.sourceHash);
  assert.deepEqual(next.plan,JSON.parse(JSON.stringify(project(d,[],now).dailyPlan)));
  assert.deepEqual(next.plan.accounts.main.management.activeSeries.map(s=>s.id),['wagashi','osechi','partyPopper2025']);
+});
+
+test('expired evidence-backed duplicate uses original release checklist, preserves keeper and supports atomic batch',()=>{
+ const d=fixture(),now=t('10:00'),jan='2027-01-01T10:00:00+08:00',a=d.snapshots.at(-1).accounts.main;
+ d.managementPolicy={mode:'element-event-collection',freeTarget:10,elementMinimum:40,eventReviewThrough:'2026-12-31'};
+ d.targets=[40,40,40,20,40,15,40,15];
+ const census=send(d,[],'winter-census',{account:'main',kind:'inventoryReconcile',confirmed:true,completeCensus:true,observedAt:now,evidence:'visual fixture',counts:a.counts,seeds:[{seedType:'normal',color:2,stage:'planted',ready:true,detail:{category:'airport'}},{seedType:'normal',color:1,stage:'stored',ready:false,detail:{category:'zoo'}}]},now);
+ const reviewed=send(d,census.events,'winter-review',{account:'main',kind:'rosterReview',confirmed:true,censusId:census.events[0].id,groups:[{kind:'event',category:'holiday',series:'handbell',color:3,count:3,expected:1,evidence:['local-12345678-1234-1234-1234-123456789012']}]},now);
+ assert.equal(reviewed.state.dailyPlan.accounts.main.release.length,0);
+ const p=plan(d,reviewed.events,jan),rows=p.accounts.main.release.filter(r=>r.status==='pending');
+ assert.equal(rows.length,2);assert.ok(rows.every(r=>r.group.reviewed&&r.group.series==='handbell'));
+ const old=withActivityCatalogVersion(5,()=>plan(d,reviewed.events,jan));
+ assert.equal(old.accounts.main.release.length,0);
+ const out=send(d,reviewed.events,'winter-batch',{account:'main',kind:'batch',confirmed:true,actions:rows.map(r=>complete(p,r))},jan);
+ assert.equal(out.state.current.accounts.main.counts[3],a.counts[3]-2);
+ assert.equal(out.state.dailyPlan.accounts.main.release.filter(r=>r.status==='pending').length,0);
+ assert.deepEqual(out.state.decorCollection,reviewed.state.decorCollection);
+ const unknown=send(d,reviewed.events,'unknown-release',{account:'main',kind:'inventoryRelease',confirmed:true,color:3,quantity:1,releaseDetail:{kind:'unknown'}},jan);
+ assert.ok(!unknown.state.dailyPlan.accounts.main.release.some(r=>r.status==='pending'&&r.group?.reviewed));
+ assert.throws(()=>send(d,unknown.events,'stale-row',complete(p,rows[0]),jan),/建議|核對/);
 });

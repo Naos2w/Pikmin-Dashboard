@@ -36,3 +36,15 @@ test('collection gaps use confirmed unlocks (not roster totals or other accounts
  assert.ok(!r.activeSeries[1].unconfirmed.includes('red'));
  assert.equal(r.activeSeries[0].unconfirmed.length,8);
 });
+
+test('ledger unlocks stay visible even when current roster is unverified',async()=>{
+ const {applyCollectionOwnership,collectionCards}=await import('../src/decor-catalog.mjs');
+ const raw=collectionCards([],{unreliable:true});
+ const rows=applyCollectionOwnership(raw,['restaurant|chefHat|red']);
+ const chef=rows.find(c=>c.id==='restaurant').series.find(s=>s.id==='chefHat');
+ assert.deepEqual(chef.slots.find(s=>s.species==='red'),{species:'red',state:'held',count:null});
+ assert.equal(chef.slots.find(s=>s.species==='blue').state,'missing');
+ assert.equal(raw.find(c=>c.id==='restaurant').series.find(s=>s.id==='chefHat').slots[0].state,'unknown');
+ const g=[{id:'holiday|handbell',series:[{id:'handbell',slots:[{species:'red',state:'unknown',count:null}]}]}];
+ assert.equal(applyCollectionOwnership(g,['holiday|handbell|red'],{event:true})[0].series[0].slots[0].state,'held');
+});
