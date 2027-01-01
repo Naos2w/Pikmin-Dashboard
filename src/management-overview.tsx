@@ -27,7 +27,8 @@ export function ActivityOverview({plan,account}:{plan:DailyPlan;account:AccountI
  const a=plan.accounts[account].management;
  return <section className="panel management-activity" aria-label="活動整理">
   <div className="management-heading"><div><h3>當期活動戰力</h3></div>{a&&a.activeSeries.length>0&&<span className="management-activity-count">{a.activeEventUncertain?'至少 ':''}{a.activeEventCount} / {a.eventTarget}</span>}</div>
-  {a?.activeSeries.length?<div className="management-series">{a.activeSeries.map(s=><div key={s.id}><span>{s.label}</span><strong>{s.uncertain?'≥ ':''}{s.count} 隻</strong><small>至 {s.end.slice(5).replace('-','/')} 23:59</small></div>)}</div>:<p className="footnote">尚未核實當期活動公告，不自動放生前一期活動款。</p>}
+  {a?.activeSeries.length?<div className="management-series">{a.activeSeries.map(s=><div key={s.id}><span>{s.label}</span><strong>{s.uncertain?'≥ ':''}{s.count} 隻</strong>{s.unconfirmed&&s.catalogTotal!==undefined&&<small>圖鑑已確認 {s.catalogTotal-s.unconfirmed.length}/{s.catalogTotal} 款 · 尚未確認 {s.unconfirmed.length} 款</small>}<small>至 {s.end.slice(5).replace('-','/')} 23:59</small></div>)}</div>:<p className="footnote">尚未核實當期活動公告，不自動放生前一期活動款。</p>}
   <p className="management-legend">當期活動全留，優先補足戰力；過期款依放生推薦整理。</p>
  </section>;
 }
+

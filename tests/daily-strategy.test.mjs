@@ -165,3 +165,11 @@ test('approved gold group tier uses remaining surplus and protects one gold memb
  input.counts[3]=targets[3];input.capacity=input.counts.reduce((n,x)=>n+x,0)+3;
  assert.equal(buildDailyStrategy({...input,goldReviewEnabled:true}).goldReviewCount,0);
 });
+
+
+test('current event pots with not-confirmed colors outrank confirmed colors',()=>{
+ const input=make({now:'2027-01-01T10:00:00+08:00'});
+ input.projection.account.history=['newYear|wagashi|red'];
+ input.projection.account.seedlings=[{id:'a',species:'red',category:'event',series:'日式點心',planted:false},{id:'b',species:'blue',category:'event',series:'日式點心',planted:false},{id:'c',species:'gold',category:'event',series:'日式點心',planted:false},{id:'d',species:'gold',category:'event',series:'手搖鈴',planted:false}];
+ assert.deepEqual(buildDailyStrategy(input).seeds.map(s=>[s.id,s.action]),[['b','event'],['c','event'],['a','event'],['d','eventReview']]);
+});

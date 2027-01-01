@@ -1,7 +1,7 @@
 import {scopedGoldReviews} from '../src/roster-review.mjs';
 import {CATALOG,CATEGORIES} from '../src/decor-catalog.mjs';
 import {collectionAssessment,difficulty,seedRank} from '../src/smart-management.mjs';
-import {activeActivitySeries,activitySeriesForLabel} from '../src/activity-series.mjs';
+import {activeActivitySeries,activitySeriesForLabel,activityCatalogVersion} from '../src/activity-series.mjs';
 import {eventGroupCount,pastAllowed} from './release-policy.mjs';
 const colors=['red','yellow','blue','purple','white','winged','rock','ice'];
 const rank=['S','A','B','C'];
@@ -136,7 +136,12 @@ export function buildDailyStrategy({projection,counts,targets,capacity,reserve,r
  const seedGroups=new Set([...growGroups,...(projection.pendingGroups??[])]);
 
  const seedEventRank=s=>s.category==='event'?(active.has(activitySeriesForLabel(s.series)?.id)?0:2):1;
- const seeds=[...a.seedlings].sort((x,y)=>(x.planted?0:1)-(y.planted?0:1)||seedEventRank(x)-seedEventRank(y)||seedRank(x)-seedRank(y)||x.id.localeCompare(y.id)).filter(s=>{
+ const collectionPriority=s=>{
+  if(activityCatalogVersion()<5||seedEventRank(s)!==0||!Array.isArray(a.history))return 0;
+  const series=activitySeriesForLabel(s.series),missing=series.colors.map(c=>colors[c]).filter(species=>!a.history.includes(key({category:series.category,series:series.id,species})));
+  return colors.includes(s.species)?(missing.includes(s.species)?0:2):missing.length?1:2;
+ };
+ const seeds=[...a.seedlings].sort((x,y)=>(x.planted?0:1)-(y.planted?0:1)||seedEventRank(x)-seedEventRank(y)||collectionPriority(x)-collectionPriority(y)||seedRank(x)-seedRank(y)||x.id.localeCompare(y.id)).filter(s=>{
   if(s.planted||s.category==='event')return true;
   if(!highValue(s)||s.category==='themePark'||!projection.partialReview&&guarded.has(s.species)||unknown.has(source(s))||seedGroups.has(source(s)))return false;
   seedGroups.add(source(s));return true;
@@ -175,3 +180,4 @@ export function buildDailyStrategy({projection,counts,targets,capacity,reserve,r
  ordinaryTraining.sort((x,y)=>Number(element.has(y.species))-Number(element.has(x.species))||stages[x.stage]-stages[y.stage]||y.hearts-x.hearts||x.ordinal-y.ordinal);
  return {free,reserve,planted,nowNeed,afterHatchNeed,safePending:pending.length,reviewCount:amount(review.filter(r=>r.tier==='check')),conditionalCount:amount(review.filter(r=>r.tier==='conditional')),protectedCount:amount(protectedReview),...(goldReviewEnabled?{goldReviewCount:amount(goldReview),goldReview}:{}),shortfall:remaining,review,protectedReview,eventGrowth,ordinaryTraining,growth,seeds};
 }
+

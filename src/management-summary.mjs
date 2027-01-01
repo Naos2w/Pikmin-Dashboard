@@ -1,5 +1,5 @@
 import {rosterReview} from './roster-review.mjs';
-import {activitySeries,activitySeriesForLabel,activeActivitySeries} from './activity-series.mjs';
+import {activitySeries,activitySeriesForLabel,activeActivitySeries,activityCatalogVersion} from './activity-series.mjs';
 export const speciesOrder=['red','yellow','blue','purple','white','winged','rock','ice'];
 // The original transition targets are reference targets for NON-event individuals.
 export const transitionOrdinary=[30,30,30,20,30,15,30,15];
@@ -8,7 +8,7 @@ const key=v=>[v.category,v.series,v.species].join('|');
 const validColor=n=>Number.isInteger(n)&&n>=0&&n<8;
 const nonnegative=n=>Number.isInteger(n)&&n>=0;
 const sum=a=>a.reduce((n,v)=>n+v,0);
-export function summarizeAccount({census,counts,items=[],changes=[],now=new Date(),elementMinimum=40,eventTarget=40}){
+export function summarizeAccount({census,counts,items=[],changes=[],now=new Date(),elementMinimum=40,eventTarget=40,collectionKeys}){
  if(!Array.isArray(counts)||counts.length!==8||!counts.every(nonnegative))return null;
  const events=Array(8).fill(0),unknown=new Set(),seriesUnknown=new Set(),groups=new Map();
  const baseline=Array.isArray(census?.eventVariants)&&census.eventVariants.every(v=>speciesOrder.includes(v.species)&&typeof v.category==='string'&&typeof v.series==='string'&&nonnegative(v.count));
@@ -59,8 +59,10 @@ export function summarizeAccount({census,counts,items=[],changes=[],now=new Date
  const series=active.map(s=>{
   const rows=[...groups.values()].filter(v=>v.category===s.category&&v.series===s.id);
   const n=rows.filter(v=>!seriesUnknown.has(speciesOrder.indexOf(v.species))).reduce((n,v)=>n+Math.max(0,v.count),0)+reviewed.filter(g=>g.category===s.category&&g.series===s.id&&seriesUnknown.has(g.color)).reduce((n,g)=>n+g.count,0);
-  return {id:s.id,label:s.label,end:s.end,count:n,uncertain:s.colors.some(c=>seriesUnknown.has(c))};
+  const unconfirmed=activityCatalogVersion()>=5&&Array.isArray(collectionKeys)?s.colors.map(c=>speciesOrder[c]).filter(species=>!collectionKeys.includes(key({...s,series:s.id,species}))):null;
+  return {id:s.id,label:s.label,end:s.end,count:n,uncertain:s.colors.some(c=>seriesUnknown.has(c)),...(unconfirmed?{catalogTotal:s.colors.length,unconfirmed}: {})};
  });
  const confirmedEvent=sum(series.map(s=>s.count));
  return {counts:[...counts],total:sum(counts),ordinary,gaps,pots,remaining,preferred,elementReady:elementIndices.filter(c=>counts[c]>=elementMinimum).length,elementMinimum,eventTarget,activeSeries:series,activeEventCount:confirmedEvent,activeEventUncertain:series.some(s=>s.uncertain)};
 }
+

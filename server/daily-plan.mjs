@@ -37,7 +37,7 @@ function facts(base,state,id,capacity,seedCapacity,policy,now,eventTarget){
  const wanted=buildReplacementBatch(a,capacity+a.seedlings.length,a.desiredBuffer,a.plannedIds,[]).steps.length;
  const required=policy?Math.max(0,policy.freeTarget-free):wanted?Math.max(0,a.desiredBuffer+wanted-free):0;
  const options=policy&&p.partialReview?{eligible:[],groups:[],budgets:Object.fromEntries(species.map(s=>[s,0]))}:policy?releaseOptions({projection:p,census:base.fullCensus.accounts[id],changes:state.smartChanges[id],counts:state.current.accounts[id].counts,policy}):null;
- const management=summarizeAccount({census:base.fullCensus.accounts[id],counts:state.current.accounts[id].counts,items:state.seedDetails[id],changes:state.smartChanges[id],now,elementMinimum:policy?.elementMinimum??40,eventTarget:eventTarget??40});
+ const management=summarizeAccount({census:base.fullCensus.accounts[id],counts:state.current.accounts[id].counts,items:state.seedDetails[id],changes:state.smartChanges[id],now,elementMinimum:policy?.elementMinimum??40,eventTarget:eventTarget??40,collectionKeys:state.decorCollection?.[id]});
  const acquisition=buildAcquisitionPlan(a,p.families,{seedCapacity,pendingGroups:p.pendingGroups,unknownSeeds:p.unknownSeeds,unresolvedHatches:p.unboundHatches,historyOnly:!!p.partialReview,preferredSpecies:management?.preferred??[],preferredLimits:Object.fromEntries((management?.preferred??[]).map(s=>[s,management.remaining[species.indexOf(s)]]))});
  return {p,a,total,free,eligible,required,wanted,acquisition,options,management};
 }
@@ -132,4 +132,5 @@ export function buildDailyPlan({data,atCutoff,current,events,window,anchor,now,g
  }
  return result;
 }
+
 

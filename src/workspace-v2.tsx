@@ -100,7 +100,7 @@ function DailyChecklist({plan,account,editable,lastUndo,latestOperation,pendingA
    </TaskCard>
    {strategy&&<TaskCard icon="seed" title="推薦種植" count={strategy.seeds.filter(r=>!r.planted&&r.action!=='eventReview').length} unit="株" desc="當期活動優先，普通花苗用來補缺。" more="開啟種植管理" onMore={()=>onRecord({kind:'plant'})}><PlantRecommendation s={strategy}/></TaskCard>}
    <TaskCard icon="acquire" title="推薦取得" count={countPending(p.acquire)} unit="株" desc={'花苗剩 '+p.seedFree+' 格；當期活動金苗優先，普通苗先補常駐缺口。'} more="開啟花苗取得" onMore={()=>onRecord({kind:'collect'})}>
-    {p.management&&p.management.activeSeries.length>0&&<p className="management-acquire-hint">當期活動 {p.management.activeEventUncertain?'至少 ':''}{p.management.activeEventCount}/{p.management.eventTarget} 隻；{p.management.activeEventCount<p.management.eventTarget?'優先取得當期活動金苗（'+p.management.activeSeries.map(x=>x.label).join('、')+'）。':'活動戰力已達目標，優先補普通收藏。'}</p>}
+    {p.management&&p.management.activeSeries.length>0&&<p className="management-acquire-hint">當期活動 {p.management.activeEventUncertain?'至少 ':''}{p.management.activeEventCount}/{p.management.eventTarget} 隻；{p.management.activeSeries.some(x=>x.unconfirmed?.length)?'優先補齊尚未確認圖鑑的活動系列（'+p.management.activeSeries.filter(x=>x.unconfirmed?.length).map(x=>x.label+' '+x.unconfirmed!.length+' 款').join('、')+'）。':p.management.activeEventCount<p.management.eventTarget?'優先取得當期活動金苗（'+p.management.activeSeries.map(x=>x.label).join('、')+'）。':'活動戰力已達目標，優先補普通收藏。'}</p>}
     {p.management&&<p className="management-acquire-hint">{p.management.preferred.length?'優先色：'+p.management.preferred.map(speciesName).join('、'):'現有花苗可先補足已知缺口，優先補收藏。'} 主題樂園暫停主動取得。</p>}
     {showRows(p.acquire).map(render)}
     {!!showRows(p.acquire).length&&submitBar(queuedAcquire,'加入取得清單','株')}
@@ -124,3 +124,4 @@ export function TodayWorkspace({a,projection,stale,editable,total,capacity,items
  </>;
 }
 const SPECIES_ORDER=['red','yellow','blue','purple','white','winged','rock','ice'];
+

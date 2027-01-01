@@ -18,10 +18,12 @@ test('unknown release does not guess ordinary or current series, expiry respects
  assert.equal(m.ordinary[0],null);assert.equal(m.gaps[0],null);assert.equal(m.activeEventUncertain,true);
  assert.equal(m.activeEventCount,0);
  assert.equal(summarizeAccount({census,counts,now:'2026-12-31T23:45:00+08:00'}).activeSeries.length,3);
- assert.equal(summarizeAccount({census,counts,now:'2027-01-01T00:00:00+08:00'}).activeSeries.length,0);
+ assert.deepEqual(summarizeAccount({census,counts,now:'2027-01-01T00:00:00+08:00'}).activeSeries.map(s=>s.id),['wagashi','osechi','partyPopper2025']);
+ assert.equal(summarizeAccount({census,counts,now:'2027-02-01T00:00:00+08:00'}).activeSeries.length,0);
 });
 test('known transition shortages prioritize reachable useful missing decor, never theme park',()=>{
  const a={stored:28,seedlings:[],roster:[],uncertainSpecies:[]};
  const p=buildAcquisitionPlan(a,[],{preferredSpecies:['ice']});
  assert.equal(p.shortlist.length,2);assert.ok(p.shortlist.every(r=>r.species==='ice'&&r.category!=='themePark'&&r.difficulty!=='C'));
 });
+

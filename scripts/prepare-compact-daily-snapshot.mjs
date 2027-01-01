@@ -6,6 +6,7 @@ import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';
 import {project} from '../server/records.mjs';
+import {withActivityCatalogVersion} from '../src/activity-series.mjs';
 import {summarizePlan,DECOR_PROJECTION_VERSION} from '../server/daily-snapshot.mjs';
 const accounts=['main','c1','c2'];
 const maxBytes=700000;
@@ -69,10 +70,12 @@ export function prepareCompact(row,now=new Date().toISOString()){
  // A prior v1 snapshot may predate the approved gold-group tier. Prove it
  // using either exact current semantics or exact previous semantics, never invent the hash.
  const matchesCache=plan=>plan&&plan.date===c.date&&accounts.every(id=>plan.accounts[id]?.available)&&planHash(plan)===p.planHash;
- assert(c.decorProjectionVersion==null||[2,3].includes(c.decorProjectionVersion)||c.decorProjectionVersion===DECOR_PROJECTION_VERSION,'Unknown decor projection version');
+ assert(c.decorProjectionVersion==null||[2,3,4].includes(c.decorProjectionVersion)||c.decorProjectionVersion===DECOR_PROJECTION_VERSION,'Unknown decor projection version');
  const legacyDecor=c.decorProjectionVersion==null;
- const old=project(data,p.events,c.generatedAt,null,keyFor,{legacyDecor}).dailyPlan;
- const proof=matchesCache(old)||matchesCache(project(data,p.events,c.generatedAt,null,keyFor,{goldReviewEnabled:false,legacyDecor}).dailyPlan);
+ const proof=withActivityCatalogVersion(c.decorProjectionVersion,()=>{
+  const old=project(data,p.events,c.generatedAt,null,keyFor,{legacyDecor}).dailyPlan;
+  return matchesCache(old)||matchesCache(project(data,p.events,c.generatedAt,null,keyFor,{goldReviewEnabled:false,legacyDecor}).dailyPlan);
+ });
  assert(proof,'Compact full-plan equivalence failed; do not write');
  const plan=project(data,p.events,now,null,keyFor).dailyPlan;
  assert(plan&&plan.baseKey===p.baseKey&&plan.revision===revision&&accounts.every(id=>plan.accounts[id]?.available),'Compact current strategy unavailable');
@@ -93,3 +96,4 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
  const row=JSON.parse(readFileSync(0,'utf8'));
  console.log(JSON.stringify(prepareCompact(row,process.argv[2]??new Date().toISOString())));
 }
+
