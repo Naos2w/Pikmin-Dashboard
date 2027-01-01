@@ -38,3 +38,11 @@
 .management-acquire-hint{font-size:12px;line-height:1.55;color:var(--muted);background:var(--surface-soft);border-radius:8px;padding:8px;margin:8px 0}
 @media(max-width:760px){.management-overview,.management-activity{padding:12px}.management-kpis{gap:5px}.management-kpi{padding:8px 5px}.management-kpi strong{font-size:19px}.management-kpi small{font-size:9px}.management-table th,.management-table td{padding:6px 2px}.management-color{gap:4px;font-size:11px}.management-color .species-icon{width:19px;height:19px}.management-color small,.management-table td small,.management-table td em{font-size:9px}.management-table thead th{font-size:10px}.management-table td strong{font-size:12px}.management-target{font-size:12px}.management-series{gap:5px}.management-series>div{padding:8px 6px}.management-series small{font-size:9px}}
 @media(max-width:350px){.management-color{gap:2px}.management-color .species-icon{width:15px;height:15px}.management-table th:first-child{width:23%}.management-table th:nth-child(2){width:17%}.management-kpi strong{font-size:17px}.management-kpi small{font-size:8px}.management-activity-count{font-size:12px;padding:6px}.management-rule{grid-template-columns:65px minmax(0,1fr)}}
+
+.management-config{border-top:1px solid var(--line);padding-top:8px}
+.management-config>summary{cursor:pointer;min-height:44px;padding:8px 0;color:var(--text)}
+.management-config>summary strong{font-size:14px}
+.management-config>summary span{font-size:12px;color:var(--muted);margin-left:8px}
+@media(max-width:760px){.management-kpi small{font-size:11px;line-height:1.35}}
+.v3-color-ordinary{display:grid;gap:3px;margin:5px 0;color:var(--secondary);font-size:12px;line-height:1.4}
+.v3-color-ordinary span{font-size:11px;color:var(--muted)}

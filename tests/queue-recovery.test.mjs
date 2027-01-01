@@ -52,3 +52,14 @@ test('historical group release conversion uses exact encoded identity and is blo
  assert.equal(r.canApply,true);assert.deepEqual(r.queue.actions[0].releaseDetail,{kind:'ordinary',category:'restaurant',series:'chefHat'});
  assert.equal(reviewGlobalQueue({...s,baseKey:'new-snapshot'},q,[],fresh,'2026-12-30T00:00:00Z',[0]).canApply,false);
 });
+
+test('expired verified event group never silently downgrades release guard; independent queued changes stay intact',()=>{
+ const s=project(demo,[]),rec={account:a,kind:'completeRecommendation',planDate:'2025-01-01',recommendationId:'release-group:verified-event:event|party2025|yellow:1',confirmed:true};
+ const q=make(s,[rec,collect]),original=structuredClone(q);
+ const blocked=reviewGlobalQueue(s,q,[],fresh,'2026-12-30T00:00:00Z');
+ assert.deepEqual(blocked.rows.map(r=>r.status),['conflict','valid']);
+ assert.equal(blocked.rows[0].suggestion,undefined);
+ assert.equal(reviewGlobalQueue(s,q,[],fresh,'2026-12-30T00:00:00Z',[0]).canApply,false);
+ const kept=reviewGlobalQueue(s,q,[0],fresh,'2026-12-30T00:00:00Z');
+ assert.equal(kept.canApply,true);assert.deepEqual(kept.queue.actions,[collect]);assert.deepEqual(q,original);
+});
