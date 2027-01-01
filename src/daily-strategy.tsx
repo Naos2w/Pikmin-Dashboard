@@ -47,7 +47,7 @@ export function PlantRecommendation({s}:{s:DailyStrategy}){
  return <div className="v3-plant-recommendation">
   <p className="daily-check-note">已種植 {s.planted} 株 · 成熟 {planted.filter(r=>r.ready).length} 株</p>
   {s.afterHatchNeed>0&&<p className="v2-warning">先依放生推薦騰出空間；以下是後續種植優先順序。</p>}
-  <ExpandList rows={candidates} empty="目前沒有優先種植的花苗。" render={r=><div key={r.id} className="strategy-row"><Icon species={r.species} category={r.category}/><div><strong>{speciesLabel(r.species)} · {r.series??r.label}</strong><small>{r.category==='event'?'當期活動':r.missing.length?'補缺：'+r.missing.join('、'):'來源待核對'}</small></div><span className="strategy-status">{r.action==='event'?'活動優先':r.difficulty+' 級'}</span></div>}/>
+  <ExpandList rows={candidates} empty="目前沒有優先種植的花苗。" render={r=><div key={r.id} className="strategy-row"><Icon species={r.species} category={r.category}/><div><strong>{speciesLabel(r.species)} · {r.series??r.label}</strong><small>{r.category==='event'?(r.action==='pastEvent'?'舊活動・先核對未收齊款式':'當期活動'):r.missing.length?'補缺：'+r.missing.join('、'):'來源待核對'}</small></div><span className="strategy-status">{r.action==='event'?'活動優先':r.action==='pastEvent'?'限時收藏補缺':r.difficulty+' 級'}</span></div>}/>
   {!!verify.length&&<details className="daily-completed"><summary>非當期／來源待確認（{verify.length} 株，暫緩種植）</summary>{verify.map(r=><div key={r.id} className="strategy-row"><Icon species={r.species} category={r.category}/><div><strong>{speciesLabel(r.species)} · {r.series??r.label}</strong></div><span className="strategy-status conditional">待核對</span></div>)}</details>}
  </div>;
 }
@@ -66,3 +66,4 @@ export function DailyStrategyPanel({plan,account,s}:{plan:DailyPlan;account:Acco
   </div>
  </section>
 }
+

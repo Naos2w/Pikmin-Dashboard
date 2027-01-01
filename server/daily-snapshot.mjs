@@ -1,9 +1,10 @@
 import {createHash} from 'node:crypto';
 import {dailyWindow,dailyAnchor} from './daily-plan.mjs';
+import {ACTIVITY_CATALOG_VERSION} from '../src/activity-series.mjs';
 
 // Increment the snapshot schema when planning rules change incompatibly.
 const schema='daily-strategy-snapshot-v1';
-export const DECOR_PROJECTION_VERSION=4;
+export const DECOR_PROJECTION_VERSION=ACTIVITY_CATALOG_VERSION;
 const accounts=['main','c1','c2'];
 const hash=(data,events)=>createHash('sha256').update(JSON.stringify(data)).update('\0').update(JSON.stringify(events)).digest('hex');
 export function readSnapshot(data,ledger,now=new Date()){
@@ -34,3 +35,4 @@ export function saveSnapshot(data,ledger,plan,now=new Date()){
  const history=[...(Array.isArray(prior?.history)?prior.history.filter(x=>x.date!==entry.date):[]),entry].sort((a,b)=>a.date.localeCompare(b.date)).slice(-14);
  return {...ledger,dailyStrategySnapshot:{schema,decorProjectionVersion:DECOR_PROJECTION_VERSION,sourceHash,generatedAt,plan,history}};
 }
+

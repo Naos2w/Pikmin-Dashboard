@@ -16,7 +16,7 @@ const key=(v:{category:string;series:string;species:string})=>[v.category,v.seri
 const cat=new Map(CATEGORIES.map(c=>[c.id,c.name]));
 const variantMap=new Map(CATALOG.filter(v=>v.kind!=='rare').map(v=>[key(v),v]));
 const eventNames:Record<string,string>={ornament2025:'2025 裝飾',thirdAnniversaryCupcake:'三週年杯子蛋糕',fourthAnniversaryFlowerBox:'四週年紀念花盒',fifthAnniversaryToyJewelry:'五週年玩具飾品',fifthAnniversarySnack:'五週年零食',handbell:'手搖鈴',ballOrnament:'裝飾球',halloweenTreat:'萬聖節糖果',halloweenLight:'萬聖節燈飾',halloweenStainedGlass:'萬聖節彩繪玻璃',photoButtonBadge:'照片鈕扣徽章',mooncake:'月餅',wurst:'香腸',pacifier:'奶嘴',superMarioKeychain:'超級瑪利歐鑰匙圈'};
-const name=(v:EventRow)=>variantMap.get(key(v))?.name??eventNames[v.series]??v.series;
+const name=(v:EventRow)=>variantMap.get(key(v))?.name??activitySeries(v.series)?.label??eventNames[v.series]??v.series;
 const categoryName=(v:EventRow)=>cat.get(v.category)??'活動限定';
 const format=(s:string)=>s.slice(0,16).replace('T',' ').replaceAll('-','/');
 const sum=(a:number[])=>a.reduce((n,x)=>n+x,0);
@@ -108,3 +108,4 @@ export function DecorCollectionGrid({census,account,uncertainSpecies=[],unresolv
   <p className="strategy-note">不盤點稀有款；「未觀察」是現有證據尚未看到普通款，而非確定遊戲圖鑑未解鎖。</p>
  </section>;
 }
+

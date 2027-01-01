@@ -1,6 +1,7 @@
 import {buildAcquisitionPlan,buildReplacementBatch,candidateBlock,projectSmartAccount} from '../src/smart-management.mjs';
 import {collectionReleasePolicy,releaseOptions,allocateReleaseRows} from './release-policy.mjs';
 import {summarizeAccount} from '../src/management-summary.mjs';
+import {activityCatalogVersion} from '../src/activity-series.mjs';
 import {buildDailyStrategy} from './daily-strategy.mjs';
 
 const accounts=['main','c1','c2'];
@@ -37,7 +38,7 @@ function facts(base,state,id,capacity,seedCapacity,policy,now,eventTarget){
  const wanted=buildReplacementBatch(a,capacity+a.seedlings.length,a.desiredBuffer,a.plannedIds,[]).steps.length;
  const required=policy?Math.max(0,policy.freeTarget-free):wanted?Math.max(0,a.desiredBuffer+wanted-free):0;
  const options=policy&&p.partialReview?{eligible:[],groups:[],budgets:Object.fromEntries(species.map(s=>[s,0]))}:policy?releaseOptions({projection:p,census:base.fullCensus.accounts[id],changes:state.smartChanges[id],counts:state.current.accounts[id].counts,policy}):null;
- const management=summarizeAccount({census:base.fullCensus.accounts[id],counts:state.current.accounts[id].counts,items:state.seedDetails[id],changes:state.smartChanges[id],now,elementMinimum:policy?.elementMinimum??40,eventTarget:eventTarget??40});
+ const management=summarizeAccount({census:base.fullCensus.accounts[id],counts:state.current.accounts[id].counts,items:state.seedDetails[id],changes:state.smartChanges[id],now,elementMinimum:policy?.elementMinimum??40,eventTarget:eventTarget??40,collectionKeys:state.decorCollection?.[id],minimums:policy?.minimums});
  const acquisition=buildAcquisitionPlan(a,p.families,{seedCapacity,pendingGroups:p.pendingGroups,unknownSeeds:p.unknownSeeds,unresolvedHatches:p.unboundHatches,historyOnly:!!p.partialReview,preferredSpecies:management?.preferred??[],preferredLimits:Object.fromEntries((management?.preferred??[]).map(s=>[s,management.remaining[species.indexOf(s)]]))});
  return {p,a,total,free,eligible,required,wanted,acquisition,options,management};
 }
@@ -62,7 +63,8 @@ export function buildDailyPlan({data,atCutoff,current,events,window,anchor,now,g
   const live=facts(base,current,id,data.capacity,data.seedCapacity,policy,now,data.eventTarget),start=facts(base,atCutoff,id,data.capacity,data.seedCapacity,policy,now,data.eventTarget)??(live?.p.partialReview?live:null);
   const after=events.filter(e=>e.account===id&&active.has(e.id)&&Date.parse(e.at)>=anchor);
   if(!start||!live){
-   result.accounts[id]={available:false,release:[],acquire:[],releaseNeeded:0,releaseShortfall:0,seedFree:0,reason:'收藏或盤點基準待核對'};
+   const fallback=activityCatalogVersion()>=5?summarizeAccount({census:base.fullCensus.accounts[id],counts:current.current.accounts[id].counts,items:current.seedDetails?.[id],changes:current.smartChanges?.[id],now,elementMinimum:policy?.elementMinimum??40,eventTarget:data.eventTarget??40,collectionKeys:current.decorCollection?.[id],minimums:policy?.minimums}):null;
+   result.accounts[id]={available:false,release:[],acquire:[],releaseNeeded:0,releaseShortfall:0,seedFree:0,reason:'收藏或盤點基準待核對',...(fallback?{management:fallback,freeSlots:Math.max(0,data.capacity-fallback.total)}:{})};
    continue;
   }
   const releaseDone=new Map(after.filter(e=>releaseKey(e)).map(e=>[releaseKey(e),e]));
@@ -132,4 +134,5 @@ export function buildDailyPlan({data,atCutoff,current,events,window,anchor,now,g
  }
  return result;
 }
+
 

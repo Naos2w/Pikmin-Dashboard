@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {dailyWindow} from '../server/daily-plan.mjs';
+import {withActivityCatalogVersion} from '../src/activity-series.mjs';
 import {buildDailyStrategy} from '../server/daily-strategy.mjs';
 import {project,transact} from '../server/records.mjs';
 import {demo} from './fixtures/demo.mjs';
@@ -81,7 +82,7 @@ test('compact connector proof matches the original full plan and only replaces s
  assert.match(out.sql,/WHERE singleton=true AND revision=0 AND xmin::text='123' RETURNING revision$/);
  const saved=JSON.parse(out.sql.split('$pikmin_compact$')[1]);
  assert.equal(saved.sourceHash,ledger.dailyStrategySnapshot.sourceHash);
- assert.equal(saved.decorProjectionVersion,4);
+ assert.equal(saved.decorProjectionVersion,5);
  assert.deepEqual(saved.plan,JSON.parse(JSON.stringify(plan(d,[],t('23:00')))));
  assert.ok(readSnapshot(d,{...ledger,dailyStrategySnapshot:saved},t('23:01')));
  assert.throws(()=>prepareCompact({...row,payload:{...row.payload,cache:{...row.payload.cache,sourceHash:'0'.repeat(64)}}},now),/Source\/cache proof/);
@@ -93,7 +94,7 @@ test('compact connector proof matches the original full plan and only replaces s
 test('legacy decor cache is never served by the new projection but can be proven and migrated by compact sync',()=>{
  const d=fixture(),now=t('10:00');
  const events=[{id:'old-event-hatch-001',account:'main',kind:'hatch',color:0,eventSeries:'handbell',baseKey:'archived',at:'2026-12-01T10:00:00+08:00'}];
- const old=project(d,events,now,null,undefined,{legacyDecor:true}),current=project(d,events,now);
+ const old=withActivityCatalogVersion(4,()=>project(d,events,now,null,undefined,{legacyDecor:true})),current=project(d,events,now);
  assert.ok(!old.decorCollection.main.includes('holiday|handbell|red'));
  assert.ok(current.decorCollection.main.includes('holiday|handbell|red'));
  const ledger=saveSnapshot(d,{version:1,events},old.dailyPlan,now);
@@ -103,7 +104,7 @@ test('legacy decor cache is never served by the new projection but can be proven
  const out=prepareCompact(row,t('23:00'));
  assert.equal(out.status,'ready');
  const next=JSON.parse(out.sql.split('$pikmin_compact$')[1]);
- assert.equal(next.decorProjectionVersion,4);
+ assert.equal(next.decorProjectionVersion,5);
  assert.deepEqual(next.plan,JSON.parse(JSON.stringify(project(d,events,t('23:00')).dailyPlan)));
  assert.ok(readSnapshot(d,{...ledger,dailyStrategySnapshot:next},t('23:01')));
  const bad=structuredClone(row);bad.payload.cache.decorProjectionVersion=99;
@@ -458,4 +459,19 @@ test('scoped gold review shares physical per-color budget and excludes duplicate
  assert.equal(constrained.goldReview[0].series,'greenSticker');
  const guarded=buildDailyStrategy({...base,counts:[40,40,41,40,40,40,40,19],release:[pending],projection:{...projection,account:{...projection.account,uncertainSpecies:['blue']}}});
  assert.equal(guarded.goldReviewCount,0);
+});
+
+
+test('January activity catalog migrates a v4 January cache using the genuine old plan proof',()=>{
+ const d=fixture(),now='2026-12-31T23:00:00+08:00';
+ const old=withActivityCatalogVersion(4,()=>project(d,[],now).dailyPlan);
+ const ledger=saveSnapshot(d,{version:1,events:[]},old,now);
+ ledger.dailyStrategySnapshot.decorProjectionVersion=4;
+ const row=compactFixture(d,ledger),out=prepareCompact(row,now);
+ assert.equal(out.status,'ready');
+ const next=JSON.parse(out.sql.split('$pikmin_compact$')[1]);
+ assert.equal(next.decorProjectionVersion,5);
+ assert.equal(next.sourceHash,ledger.dailyStrategySnapshot.sourceHash);
+ assert.deepEqual(next.plan,JSON.parse(JSON.stringify(project(d,[],now).dailyPlan)));
+ assert.deepEqual(next.plan.accounts.main.management.activeSeries.map(s=>s.id),['wagashi','osechi','partyPopper2025']);
 });
